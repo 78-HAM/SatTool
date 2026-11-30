@@ -180,7 +180,16 @@ namespace satdump
             try
             {
                 if (automated_live_output_dir)
-                    pipeline_output_dir = prepareAutomatedPipelineFolder(time(0), source_ptr->d_frequency, pipeline_selector.selected_pipeline.name);
+                {
+                    std::string root = config::main_cfg["satdump_directories"]["live_processing_path"]["value"];
+#ifdef __ANDROID__
+                    if (root == "./live_output")
+                        root = "/storage/emulated/0/live_output";
+#endif
+                    pipeline_params["fy4_output_root"] = root;
+                    pipeline_output_dir = prepareAutomatedPipelineFolder(time(0), source_ptr->d_frequency,
+                                                                          pipeline_selector.selected_pipeline.name, root);
+                }
                 else
                     pipeline_output_dir = pipeline_selector.outputdirselect.getPath();
 

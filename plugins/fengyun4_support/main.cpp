@@ -3,6 +3,7 @@
 #include "core/module.h"
 
 #include "fy4/module_fy4_lrit_data_decoder.h"
+#include "fy4/live_decoder.h"
 
 class FengYun4Support : public satdump::Plugin
 {
@@ -20,6 +21,7 @@ public:
     static void registerPluginsHandler(const RegisterModulesEvent &evt)
     {
         REGISTER_MODULE_EXTERNAL(evt.modules_registry, fy4::lrit::FY4LRITDataDecoderModule);
+        REGISTER_MODULE_EXTERNAL(evt.modules_registry, fy4::lrit::LiveDecoder);
     }
 };
 

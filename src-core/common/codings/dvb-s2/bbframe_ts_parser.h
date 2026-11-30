@@ -75,6 +75,8 @@ namespace dvbs2
         unsigned int index;
         unsigned char crc_tab[256];
         unsigned char packet[188];
+        unsigned char protected_packet[TS_SIZE]{};
+        unsigned int protected_bytes = 0;
 
         void build_crc8_table(void);
         unsigned int check_crc8(const unsigned char *, int);
@@ -83,6 +85,7 @@ namespace dvbs2
         BBFrameTSParser(int bbframe_size);
         ~BBFrameTSParser();
 
+        int workWithCRC(uint8_t *bbframe, uint8_t *tsframes, int buffer_outsize);
         int work(uint8_t *bbframe, int cnt, uint8_t *tsframes, int buffer_outsize); // TSFrame should be at least as big as bbframe to be safe
     };
 }

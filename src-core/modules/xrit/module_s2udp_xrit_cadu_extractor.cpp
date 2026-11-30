@@ -5,6 +5,8 @@
 #include "common/mpeg_ts/ts_header.h"
 #include "common/mpeg_ts/ts_demux.h"
 #include "common/utils.h"
+#include <algorithm>
+#include <array>
 
 namespace xrit
 {
@@ -21,7 +23,7 @@ namespace xrit
 
     std::vector<ModuleDataType> S2UDPxRITCADUextractor::getOutputTypes()
     {
-        return {DATA_FILE};
+        return {DATA_FILE, DATA_STREAM};
     }
 
     S2UDPxRITCADUextractor::~S2UDPxRITCADUextractor()
@@ -49,7 +51,9 @@ namespace xrit
 
         bool ts_input = d_parameters.contains("ts_input") ? d_parameters["ts_input"].get<bool>() : false;
 
-        uint8_t *bb_buffer = new uint8_t[bbframe_size];
+        const bool with_quality = output_data_type == DATA_STREAM && d_parameters.value("fy4_cadu_quality", false);
+        std::vector<uint8_t> bb_buffer(bbframe_size / 8);
+        std::array<uint8_t, 2048> cadu{};
         uint8_t ts_frames[188 * 100];
 
         dvbs2::BBFrameTSParser ts_extractor(bbframe_size);
@@ -64,20 +68,19 @@ namespace xrit
             if (ts_input)
             {
                 // Read buffer
-                if (input_data_type == DATA_FILE)
-                    data_in.read((char *)ts_frames, 188);
-                else
-                    input_fifo->read((uint8_t *)ts_frames, 188);
+                if (input_data_type == DATA_FILE ? !data_in.read((char *)ts_frames, 188)
+                                                 : input_fifo->read(ts_frames, 188) != 188)
+                    break;
                 ts_cnt = 1;
             }
             else
             {
                 // Read buffer
-                if (input_data_type == DATA_FILE)
-                    data_in.read((char *)bb_buffer, bbframe_size / 8);
-                else
-                    input_fifo->read((uint8_t *)bb_buffer, bbframe_size / 8);
-                ts_cnt = ts_extractor.work(bb_buffer, 1, ts_frames, 188 * 100);
+                if (input_data_type == DATA_FILE ? !data_in.read((char *)bb_buffer.data(), bb_buffer.size())
+                                                 : input_fifo->read(bb_buffer.data(), int(bb_buffer.size())) != int(bb_buffer.size()))
+                    break;
+                ts_cnt = with_quality ? ts_extractor.workWithCRC(bb_buffer.data(), ts_frames, sizeof(ts_frames))
+                                      : ts_extractor.work(bb_buffer.data(), 1, ts_frames, sizeof(ts_frames));
             }
 
             for (int i = 0; i < ts_cnt; i++)
@@ -87,35 +90,43 @@ namespace xrit
                 ts_header.parse(ts_frame);
                 current_pid = ts_header.pid;
 
-                std::vector<std::vector<uint8_t>> frames = ts_demux.demux(ts_frame, pid_to_decode); // Extract PID
-
-                for (std::vector<uint8_t> payload : frames)
+                std::vector<std::vector<uint8_t>> validity;
+                auto frames = ts_demux.demux(ts_frame, pid_to_decode, with_quality ? &validity : nullptr);
+                for (size_t index = 0; index < frames.size(); ++index)
                 {
-                    if (payload[40] == 0x1a && payload[41] == 0xcf && payload[42] == 0xfc && payload[43] == 0x1d && payload.size() >= 1024) // Check this is a CADU and not other IP data
+                    auto &payload = frames[index];
+                    constexpr size_t offset = 40;
+                    constexpr size_t length = 1024;
+                    if (payload.size() < offset + length || payload[offset] != 0x1a ||
+                        payload[offset + 1] != 0xcf || payload[offset + 2] != 0xfc || payload[offset + 3] != 0x1d)
+                        continue;
+                    if (output_data_type == DATA_FILE)
+                        data_out.write((char *)payload.data() + offset, length);
+                    else if (with_quality)
                     {
-                        if (output_data_type == DATA_FILE)
-                            data_out.write((char *)&payload[40], 1024);
-                        else
-                            output_fifo->write((uint8_t *)&payload[40], 1024);
+                        std::copy_n(payload.data() + offset, length, cadu.data());
+                        std::copy_n(validity[index].data() + offset, length, cadu.data() + length);
+                        if (output_fifo->write(cadu.data(), int(cadu.size())) < 0)
+                            break;
                     }
+                    else if (output_fifo->write(payload.data() + offset, length) < 0)
+                        break;
                 }
             }
 
             if (input_data_type == DATA_FILE)
                 progress = data_in.tellg();
 
-            if (time(NULL) % 10 == 0 && lastTime != time(NULL))
+            if (filesize != 0 && time(NULL) % 10 == 0 && lastTime != time(NULL))
             {
                 lastTime = time(NULL);
                 logger->info("Progress " + std::to_string(round(((double)progress / (double)filesize) * 1000.0) / 10.0) + "%%");
             }
         }
 
-        delete[] bb_buffer;
-
         if (output_data_type == DATA_FILE)
             data_out.close();
-        if (output_data_type == DATA_FILE)
+        if (input_data_type == DATA_FILE)
             data_in.close();
     }
 
@@ -128,13 +139,13 @@ namespace xrit
             {
                 ImGui::Text("PID  : ");
                 ImGui::SameLine();
-                ImGui::TextColored(pid_to_decode == current_pid ? style::theme.green : style::theme.orange, UITO_C_STR(current_pid));
+                ImGui::TextColored(pid_to_decode == current_pid ? style::theme.green : style::theme.orange, UITO_C_STR(current_pid.load()));
             }
         }
         ImGui::EndGroup();
 
         if (!streamingInput)
-            ImGui::ProgressBar((double)progress / (double)filesize, ImVec2(ImGui::GetContentRegionAvail().x, 20 * ui_scale));
+            ImGui::ProgressBar(filesize ? double(progress) / double(filesize) : 0.0, ImVec2(ImGui::GetContentRegionAvail().x, 20 * ui_scale));
 
         ImGui::End();
     }

@@ -2,7 +2,7 @@
 
 namespace mpeg_ts
 {
-    std::vector<std::vector<uint8_t>> TSDemux::demux(uint8_t *ts, int pid)
+    std::vector<std::vector<uint8_t>> TSDemux::demux(uint8_t *ts, int pid, std::vector<std::vector<uint8_t>> *validity)
     {
         std::vector<std::vector<uint8_t>> frames_out;
 
@@ -18,6 +18,23 @@ namespace mpeg_ts
         else if (ts_header.afc == 0b11) // Adapation field followed
             offset = ts[4] + 1;
 
+        if (validity)
+        {
+            if (ts_header.sync != 0x47 || offset >= 184 || ts_header.afc == 0)
+                return frames_out;
+            if (last_continuity == ts_header.cont)
+                return frames_out;
+            if (last_continuity >= 0 && ((last_continuity + 1) & 15) != ts_header.cont)
+                in_progress = false;
+            last_continuity = ts_header.cont;
+        }
+        const auto append = [&](int begin, int end)
+        {
+            current_payload.insert(current_payload.end(), ts + begin, ts + end);
+            if (validity)
+                current_validity.insert(current_validity.end(), end - begin, !ts_header.tei);
+        };
+
         if (ts_header.pusi)
         {
             if (offset > 188 - 4)
@@ -30,13 +47,16 @@ namespace mpeg_ts
 
             if (in_progress)
             {
-                current_payload.insert(current_payload.end(), &ts[5 + offset], &ts[5 + offset + ptr]);
+                append(5 + offset, 5 + offset + ptr);
                 frames_out.push_back(current_payload);
+                if (validity)
+                    validity->push_back(current_validity);
                 in_progress = false;
             }
 
             current_payload.clear();
-            current_payload.insert(current_payload.end(), &ts[5 + offset + ptr], &ts[188]);
+            current_validity.clear();
+            append(5 + offset + ptr, 188);
             in_progress = true;
         }
         else if (in_progress)
@@ -44,7 +64,10 @@ namespace mpeg_ts
             if (offset > 188 - 4)
                 return frames_out;
 
-            current_payload.insert(current_payload.end(), &ts[4 + offset], &ts[188]);
+            if (validity && current_payload.size() > 2048)
+                in_progress = false;
+            else
+                append(4 + offset, 188);
         }
 
         return frames_out;

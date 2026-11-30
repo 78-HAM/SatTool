@@ -95,6 +95,51 @@ namespace dvbs2
         return (crc);
     }
 
+    int BBFrameTSParser::workWithCRC(uint8_t *bbframe, uint8_t *tsframes, int buffer_outsize)
+    {
+        const BBHeader header(bbframe);
+        if (check_crc8(bbframe, 80) != 0 || header.upl != TS_SIZE * 8 || header.sync != 0x47 ||
+            header.dfl > max_dfl || header.dfl % 8 || header.syncd % 8 ||
+            header.syncd >= header.dfl || header.syncd / 8 >= TS_SIZE)
+        {
+            protected_bytes = 0;
+            return 0;
+        }
+
+        const auto *data = bbframe + 10;
+        const int length = header.dfl / 8;
+        const int first_crc = header.syncd / 8;
+        int written = 0;
+        const auto emit = [&](const uint8_t *body, uint8_t expected)
+        {
+            if (written + TS_SIZE > buffer_outsize)
+                return;
+            uint8_t crc8 = 0;
+            for (int i = 0; i < TS_SIZE - 1; ++i)
+                crc8 = crc_tab[crc8 ^ body[i]];
+            auto *dest = tsframes + written;
+            dest[0] = 0x47;
+            std::memcpy(dest + 1, body, TS_SIZE - 1);
+            if (crc8 != expected)
+                dest[1] |= TS_ERROR_INDICATOR;
+            written += TS_SIZE;
+        };
+        if (protected_bytes && protected_bytes + first_crc == TS_SIZE - 1)
+        {
+            std::memcpy(protected_packet + protected_bytes, data, first_crc);
+            emit(protected_packet, data[first_crc]);
+        }
+        int pos = first_crc + 1;
+        for (; pos + TS_SIZE <= length; pos += TS_SIZE)
+            emit(data + pos, data[pos + TS_SIZE - 1]);
+
+        // A TS payload ending exactly at the BBFrame boundary still needs
+        // the CRC byte from the next frame before it can be emitted.
+        protected_bytes = length - pos;
+        std::memcpy(protected_packet, data + pos, protected_bytes);
+        return written / TS_SIZE;
+    }
+
     int BBFrameTSParser::work(uint8_t *bbframe, int cnt, uint8_t *tsframes, int buffer_outsize)
     {
         int in_p = 0;

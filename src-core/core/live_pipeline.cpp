@@ -68,6 +68,11 @@ namespace satdump
         }
         else // Normal mode
         {
+            for (const auto &step : d_pipeline.live_cfg.normal_live)
+            {
+                if (d_pipeline.steps.at(step.first).modules.at(step.second).module_name == "fy4_lrit_live_decoder")
+                    d_parameters["fy4_cadu_quality"] = true;
+            }
             prepare_modules(d_pipeline.live_cfg.normal_live);
         }
 

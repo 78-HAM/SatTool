@@ -4,6 +4,7 @@
 #include "logger.h"
 #include "processing.h"
 #include "common/utils.h"
+#include "core/config.h"
 
 namespace satdump
 {
@@ -26,7 +27,13 @@ namespace satdump
             vpipeline_params["buffer_size"] = dsp::STREAM_BUFFER_SIZE; // This is required, as we WILL go over the (usually) default 8192 size
             vpipeline_params["start_timestamp"] = (double)time(0);     // Some pipelines need this
 
-            std::string output_dir = prepareAutomatedPipelineFolder(time(0), freq, vpipeline.name);
+            std::string root = config::main_cfg["satdump_directories"]["live_processing_path"]["value"];
+#ifdef __ANDROID__
+            if (root == "./live_output")
+                root = "/storage/emulated/0/live_output";
+#endif
+            vpipeline_params["fy4_output_root"] = root;
+            std::string output_dir = prepareAutomatedPipelineFolder(time(0), freq, vpipeline.name, root);
 
             wipInfo.output_dir = output_dir;
 

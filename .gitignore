@@ -15,3 +15,6 @@ vcpkg/
 srv/
 .env
 .cache
+
+# Local FY-4 decryption material
+/resources/fy4/FY4_LRIT_KEY.txt

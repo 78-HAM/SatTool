@@ -64,7 +64,10 @@ namespace dvbs2
         for (int i = 0; i < data_symbols; i++)
         {
             if (pilots && i != 0 && (i % 1440) == 0)
+            {
                 pilots_offset += 36;
+                descrambler.skip(36);
+            }
 
             constellation->demod_soft_lut(descrambler.descramble(input_stream->readBuf[90 + i + pilots_offset]),
                                           &soft_slots_buffer[i * bits_per_sym]);

@@ -78,7 +78,7 @@ void RtlSdrSource::set_gains()
             logger->debug("Set RTL-SDR AGC to %d (%d attempts!)", (int)lna_agc_enabled, attempts + 1);
 
         // Tuner gain mode
-        int tuner_gain_mode = lna_agc_enabled ? 0 : 1;
+        int tuner_gain_mode = tuner_agc_enabled ? 0 : 1;
         attempts = 0;
         while (attempts < 20 && rtlsdr_set_tuner_gain_mode(rtlsdr_dev_obj, tuner_gain_mode) < 0)
             attempts++;
@@ -92,16 +92,17 @@ void RtlSdrSource::set_gains()
         */
     }
 
+    const bool force_gain = changed_agc;
+    changed_agc = false;
+    if (tuner_agc_enabled || available_gains.empty())
+        return;
+
     // Get nearest supported tuner gain
     auto gain_iterator = std::lower_bound(available_gains.begin(), available_gains.end(), int(display_gain * 10.0f));
     if (gain_iterator == available_gains.end())
         gain_iterator--;
 
-    if (changed_agc)
-        changed_agc = false;
-
-    // No actual change in gain, and not setting agc settings, so return
-    else if (*gain_iterator == gain)
+    if (!force_gain && *gain_iterator == gain)
         return;
 
     if (gain_iterator == available_gains.begin())
@@ -161,7 +162,9 @@ void RtlSdrSource::set_settings(nlohmann::json settings)
     d_settings = settings;
 
     display_gain = getValueOrDefault(d_settings["gain"], display_gain);
-    lna_agc_enabled = getValueOrDefault(d_settings["agc"], lna_agc_enabled);
+    const bool legacy_agc = getValueOrDefault(d_settings["agc"], false);
+    lna_agc_enabled = getValueOrDefault(d_settings["lna_agc"], legacy_agc);
+    tuner_agc_enabled = getValueOrDefault(d_settings["tuner_agc"], legacy_agc);
     bias_enabled = getValueOrDefault(d_settings["bias"], bias_enabled);
     ppm_widget.set(getValueOrDefault(d_settings["ppm_correction"], ppm_widget.get()));
     changed_agc = true;
@@ -178,6 +181,8 @@ nlohmann::json RtlSdrSource::get_settings()
 {
     d_settings["gain"] = display_gain;
     d_settings["agc"] = lna_agc_enabled;
+    d_settings["lna_agc"] = lna_agc_enabled;
+    d_settings["tuner_agc"] = tuner_agc_enabled;
     d_settings["bias"] = bias_enabled;
     d_settings["ppm_correction"] = ppm_widget.get();
 
@@ -304,13 +309,24 @@ void RtlSdrSource::drawControlUI()
     if (ppm_widget.draw())
         set_ppm();
 
+    if (tuner_agc_enabled)
+        RImGui::beginDisabled();
     if (RImGui::SteppedSliderFloat("LNA Gain", &display_gain, (float)available_gains[0] / 10.0f,
         (float)available_gains.back() / 10.0f, gain_step, "%.1f"))
             set_gains();
     if(is_started && RImGui::IsItemDeactivatedAfterEdit())
         display_gain = (float)gain / 10.0f;
 
-    if (RImGui::Checkbox("AGC", &lna_agc_enabled))
+    if (tuner_agc_enabled)
+        RImGui::endDisabled();
+
+    if (RImGui::Checkbox("Tuner AGC", &tuner_agc_enabled))
+    {
+        changed_agc = true;
+        set_gains();
+    }
+
+    if (RImGui::Checkbox("RTL AGC", &lna_agc_enabled))
     {
         changed_agc = true;
         set_gains();

@@ -42,6 +42,12 @@
             ]
         ],
         "parameters": {
+            "save_cadu": {
+                "type": "bool",
+                "value": false,
+                "name": "Save CADU",
+                "description": "Record received FY-4 CADU frames to a .cadu file"
+            },
             "ts_input": {
                 "type": "bool",
                 "value": false,
@@ -68,7 +74,7 @@
                 }
             },
             "products": {
-                "fy4_lrit_data_decoder": {}
+                "fy4_lrit_live_decoder": {}
             }
         }
     },
@@ -115,6 +121,12 @@
             ]
         ],
         "parameters": {
+            "save_cadu": {
+                "type": "bool",
+                "value": false,
+                "name": "Save CADU",
+                "description": "Record received FY-4 CADU frames to a .cadu file"
+            },
             "ts_input": {
                 "type": "bool",
                 "value": false,
@@ -141,7 +153,7 @@
                 }
             },
             "products": {
-                "fy4_lrit_data_decoder": {}
+                "fy4_lrit_live_decoder": {}
             }
         }
     },

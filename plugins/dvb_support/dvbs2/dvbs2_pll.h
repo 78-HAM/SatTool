@@ -34,7 +34,7 @@ namespace dvbs2
         {
             // A 36-symbol pilot block follows every 16 slots of 90 data symbols,
             // i.e. one pilot block per 1440 data symbols.
-            pilot_cnt = pilots ? (frame_slot_count / 16) : 0;
+            pilot_cnt = pilots ? ((frame_slot_count - 1) / 16) : 0;
         }
 
         std::shared_ptr<dsp::constellation_t> constellation;

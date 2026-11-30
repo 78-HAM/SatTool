@@ -37,6 +37,7 @@ namespace dvbs2
         ~S2Scrambling();
 
         void reset();
+        void skip(int symbols) { pos += symbols; }
         complex_t descramble(complex_t &sample);
         complex_t scramble(complex_t &sample);
     };

@@ -17,7 +17,7 @@ namespace xrit
         std::atomic<uint64_t> progress;
 
         // UI Stuff
-        int current_pid;
+        std::atomic<int> current_pid{-1};
 
     public:
         S2UDPxRITCADUextractor(std::string input_file, std::string output_file_hint, nlohmann::json parameters);
