@@ -12,7 +12,6 @@
 #include "logger.h"
 #include "satdump_vars.h"
 #include <algorithm>
-#include <charconv>
 #include <csetjmp>
 #include <cstdio>
 #include <filesystem>
@@ -37,66 +36,8 @@ namespace fy4::lrit
     namespace
     {
         using Bytes = std::vector<uint8_t>;
-        using KeyMap = std::map<uint32_t, std::array<uint8_t, 8>>;
         using Clock = std::chrono::steady_clock;
         constexpr auto refresh_interval = std::chrono::seconds(2);
-
-        std::string trim(std::string value)
-        {
-            const auto first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string::npos)
-                return {};
-            return value.substr(first, value.find_last_not_of(" \t\r\n") - first + 1);
-        }
-
-        KeyMap loadKeys(std::ifstream &input)
-        {
-            KeyMap keys;
-            std::string line;
-            bool first = true;
-            while (std::getline(input, line))
-            {
-                if (first && line.compare(0, 3, "\xef\xbb\xbf") == 0)
-                    line.erase(0, 3);
-                first = false;
-                line = trim(line);
-                if (line.empty() || line.front() == '#')
-                    continue;
-                const auto split = line.find(':');
-                if (split == std::string::npos)
-                    continue;
-                const auto number = trim(line.substr(0, split));
-                uint32_t id = 0;
-                auto parsed = std::from_chars(number.data(), number.data() + number.size(), id);
-                if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size())
-                    continue;
-                const auto value = trim(line.substr(split + 1));
-                std::array<uint8_t, 8> key{};
-                const bool hex = value.compare(0, 4, "hex:") == 0;
-                const bool ascii = value.compare(0, 6, "ascii:") == 0;
-                const auto material = value.substr(hex ? 4 : ascii ? 6 : 0);
-                if (!hex && material.size() == key.size())
-                    std::copy(material.begin(), material.end(), key.begin());
-                else if (!ascii && material.size() == 2 * key.size())
-                {
-                    bool valid = true;
-                    for (size_t i = 0; i < key.size(); ++i)
-                    {
-                        unsigned byte = 0;
-                        const auto *begin = material.data() + i * 2;
-                        auto field = std::from_chars(begin, begin + 2, byte, 16);
-                        valid &= field.ec == std::errc{} && field.ptr == begin + 2;
-                        key[i] = uint8_t(byte);
-                    }
-                    if (!valid)
-                        continue;
-                }
-                else
-                    continue;
-                keys[id] = key;
-            }
-            return keys;
-        }
 
         std::string safeName(std::string name)
         {
@@ -323,8 +264,8 @@ namespace fy4::lrit
 
     std::string LiveDecoder::preview(const ReceivedFile &file, bool final, const std::filesystem::path &directory)
     {
-        const auto key = keys.find(file.key_index);
-        if (file.encrypted && key == keys.end())
+        const auto *key = keys.find(file.key_index);
+        if (file.encrypted && !key)
             return "Missing key #" + std::to_string(file.key_index);
         const size_t available = (final ? file.data.size() : file.extent) - file.header_size;
         const size_t limit = file.encrypted ? std::min(available, (file.payload_size + 7) & ~size_t(7)) & ~size_t(7)
@@ -349,7 +290,7 @@ namespace fy4::lrit
         if (file.encrypted)
         {
             size_t length = 0;
-            std::unique_ptr<uint8_t[]> data(des_ecb_decrypt(payload.data(), payload.size(), key->second.data(), &length));
+            std::unique_ptr<uint8_t[]> data(des_ecb_decrypt(payload.data(), payload.size(), key->data(), &length));
             if (!data)
                 return "Decryption failed";
             payload.assign(data.get(), data.get() + std::min(length, file.payload_size));
@@ -422,39 +363,73 @@ namespace fy4::lrit
             logger->error("Could not create FY-4 LRIT output directory: %s", error.message().c_str());
 
         const auto key_path = std::filesystem::path("resources") / "fy4" / "FY4_LRIT_KEY.txt";
-        const auto installed_key = std::filesystem::path(satdump::RESPATH) / key_path;
-        std::ifstream key_input;
+        std::vector<std::filesystem::path> candidates;
 #ifdef _WIN32
         std::wstring executable(32768, L'\0');
         const auto count = GetModuleFileNameW(nullptr, executable.data(), DWORD(executable.size()));
         if (count && count < executable.size())
         {
             executable.resize(count);
-            auto bin = std::filesystem::path(executable).parent_path();
-            key_input.open(bin / key_path);
-            if (!key_input && bin.filename() == "bin")
+            const auto bin = std::filesystem::path(executable).parent_path();
+            if (bin.filename() == "bin")
             {
-                key_input.clear();
-                key_input.open(bin.parent_path() / key_path);
+                const auto root = bin.parent_path();
+                candidates.push_back(root / "share" / "satdump" / key_path);
+                candidates.push_back(root / key_path);
             }
+            candidates.push_back(bin / key_path);
         }
 #endif
-        if (!key_input.is_open())
+        candidates.push_back(std::filesystem::path(satdump::RESPATH) / key_path);
+        auto cwd = std::filesystem::current_path(error);
+        if (!error)
+            candidates.push_back(cwd / key_path);
+
+        std::string unreadable;
+        std::string invalid;
+        for (const auto &candidate : candidates)
         {
-            key_input.clear();
-            key_input.open(installed_key);
-        }
-        if (!key_input)
-        {
-            key_input.clear();
-            key_input.open(key_path);
-        }
-        keys = loadKeys(key_input);
-        if (keys.empty())
-        {
+            std::ifstream input(candidate, std::ios::binary);
+            if (!input)
+            {
+                std::error_code status_error;
+                const auto status = std::filesystem::status(candidate, status_error);
+                if ((std::filesystem::exists(status) ||
+                     (status_error && status_error != std::errc::no_such_file_or_directory)) && unreadable.empty())
+                    unreadable = candidate.u8string();
+                continue;
+            }
+
+            auto parsed = readLRITKeys(input);
+            if (!parsed.size())
+            {
+                if (invalid.empty())
+                    invalid = candidate.u8string();
+                continue;
+            }
+            keys = std::move(parsed);
+            const auto loaded = "FY-4 LRIT loaded " + std::to_string(keys.size()) + " key(s) from " + candidate.u8string();
+            logger->info("%s", loaded.c_str());
+            if (keys.invalid_lines)
+                logger->warn("FY-4 LRIT skipped %zu invalid key line(s)", keys.invalid_lines);
             std::lock_guard<std::mutex> lock(ui_mutex);
-            key_status = "Add your key file at resources/fy4/FY4_LRIT_KEY.txt";
-            logger->warn("FY-4 LRIT keys missing or invalid");
+            key_status = "Loaded " + std::to_string(keys.size()) +
+                         (keys.single ? " FY-4 LRIT key without an index" : " FY-4 LRIT key(s)");
+            break;
+        }
+        if (!keys.size())
+        {
+            std::string status;
+            if (!invalid.empty())
+                status = "No valid FY-4 LRIT key entries in " + invalid +
+                         ". Use index:hex:<16 hex digits> or index:ascii:<8 characters>.";
+            else if (!unreadable.empty())
+                status = "Unable to read FY-4 LRIT key file at " + unreadable;
+            else
+                status = "FY-4 LRIT key file was not found. Expected at " + candidates.front().u8string();
+            logger->warn("%s", status.c_str());
+            std::lock_guard<std::mutex> lock(ui_mutex);
+            key_status = std::move(status);
         }
 
         std::ifstream input;
@@ -506,7 +481,7 @@ namespace fy4::lrit
                 auto active = assembly.active();
                 std::vector<FileProgress> values;
                 for (const auto *file : active)
-                    values.push_back({file->filename, file->encrypted && !keys.count(file->key_index) ?
+                    values.push_back({file->filename, file->encrypted && !keys.find(file->key_index) ?
                                       "Missing key #" + std::to_string(file->key_index) : "Receiving",
                                       file->received, file->data.size()});
                 {

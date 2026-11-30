@@ -3,6 +3,7 @@
 #include "core/module.h"
 #include "common/image/image.h"
 #include "lrit_assembly.h"
+#include "lrit_keys.h"
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -20,8 +21,7 @@ namespace fy4::lrit
             size_t total;
         };
 
-        using KeyMap = std::map<uint32_t, std::array<uint8_t, 8>>;
-        KeyMap keys;
+        LRITKeys keys;
         std::string key_status;
         std::string capture_status;
         std::string result_status;
