@@ -17,7 +17,7 @@ for line in source.splitlines():
             continue
         selected += 1
     lines.append(line.replace("http://www.fftw.org/", "https://www.fftw.org/").replace("`nproc`", "2"))
-if selected != 10:
-    raise RuntimeError(f"Expected 10 dependency builds in the pinned script, found {selected}")
+if selected != 12:
+    raise RuntimeError(f"Expected 12 dependency builds in the pinned script, found {selected}")
 args.output.write_text("set -Eeuo pipefail\n" + "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 print(f"Prepared {selected} dependency builds for {args.abi}: {args.output}")
