@@ -62,16 +62,31 @@ if($env:PROCESSOR_ARCHITECTURE -ne $arch)
 Write-Output "Configuring vcpkg..."
 cd "$(Split-Path -Parent $MyInvocation.MyCommand.Path)\.."
 git clone https://github.com/microsoft/vcpkg -b 2025.01.13
+if($LASTEXITCODE -ne 0) { throw "Cloning vcpkg failed with exit code $LASTEXITCODE" }
 cd vcpkg
 .\bootstrap-vcpkg.bat
+if($LASTEXITCODE -ne 0) { throw "Bootstrapping vcpkg failed with exit code $LASTEXITCODE" }
+
+# Keep the exact, hash-verified OpenBLAS patch in the download cache. The vcpkg
+# 2025.01.13 port otherwise fetches a generated PR diff that can return HTTP 503.
+$openblas_patch = Join-Path $PSScriptRoot 'vcpkg-downloads\openblas-fix-arm64-windows-uwp.patch'
+$openblas_patch_sha512 = '808d375628499641f1134b4751c9861384b719dae14cf6bd4d9d4b09c9bfd9f8b13b2663e9fa9d09867b5b40817c26387ac659d2f6459d40a46455b2f540d018'
+if((Get-FileHash -LiteralPath $openblas_patch -Algorithm SHA512).Hash -ne $openblas_patch_sha512)
+{
+    throw 'The bundled OpenBLAS patch does not match the vcpkg 2025.01.13 SHA512'
+}
+$null = New-Item -ItemType Directory -Path downloads -Force
+Copy-Item -LiteralPath $openblas_patch -Destination downloads\openblas-fix-arm64-windows-uwp.patch
 
 # Core packages. libxml2 is for libiio
 .\vcpkg install --triplet $platform pthreads libjpeg-turbo tiff libpng glfw3 libusb fftw3 libxml2 portaudio nng zstd armadillo opencl curl[schannel] hdf5
+if($LASTEXITCODE -ne 0) { throw "Installing vcpkg core dependencies for $platform failed with exit code $LASTEXITCODE" }
 
 # Entirely for UHD...
 .\vcpkg install --triplet $platform boost-chrono boost-date-time boost-filesystem boost-program-options boost-system boost-serialization boost-thread `
                                     boost-test boost-format boost-asio boost-math boost-graph boost-units boost-lockfree boost-circular-buffer        `
                                     boost-assign boost-dll
+if($LASTEXITCODE -ne 0) { throw "Installing vcpkg Boost dependencies for $platform failed with exit code $LASTEXITCODE" }
 
 #Start Building Dependencies
 $null = mkdir build

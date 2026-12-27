@@ -22,7 +22,7 @@ jobs:
         id: win-deps-x64
         with:
           path: vcpkg
-          key: win-deps-x64-${{ hashFiles('windows/Configure-vcpkg.ps1') }}
+          key: win-deps-x64-${{ hashFiles('windows/Configure-vcpkg.ps1', 'windows/vcpkg-downloads/**') }}
 
       - name: Set up Python 3.13
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
@@ -38,8 +38,20 @@ jobs:
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
         uses: microsoft/setup-msbuild@v2
 
+      - name: Set up pkg-config
+        if: steps.win-deps-x64.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-pkgconf
+
       - name: Configure vcpkg
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
+        env:
+          PKG_CONFIG: ${{ steps.msys2.outputs.msys2-location }}/mingw64/bin/pkg-config.exe
+          VCPKG_KEEP_ENV_VARS: PKG_CONFIG
         shell: powershell
         run: ${{github.workspace}}\windows\Configure-vcpkg.ps1 -platform x64-windows
 
@@ -107,7 +119,7 @@ jobs:
         id: win-deps-arm64
         with:
           path: vcpkg
-          key: win-deps-arm64-${{ hashFiles('windows/Configure-vcpkg.ps1') }}
+          key: win-deps-arm64-${{ hashFiles('windows/Configure-vcpkg.ps1', 'windows/vcpkg-downloads/**') }}
 
       - name: Set up Python 3.13
         if: steps.win-deps-arm64.outputs.cache-hit != 'true'
@@ -123,8 +135,20 @@ jobs:
         if: steps.win-deps-arm64.outputs.cache-hit != 'true'
         uses: microsoft/setup-msbuild@v2
 
+      - name: Set up pkg-config
+        if: steps.win-deps-arm64.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-pkgconf
+
       - name: Configure vcpkg
         if: steps.win-deps-arm64.outputs.cache-hit != 'true'
+        env:
+          PKG_CONFIG: ${{ steps.msys2.outputs.msys2-location }}/mingw64/bin/pkg-config.exe
+          VCPKG_KEEP_ENV_VARS: PKG_CONFIG
         shell: powershell
         run: ${{github.workspace}}\windows\Configure-vcpkg.ps1 -platform arm64-windows
 
