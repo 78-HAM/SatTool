@@ -97,6 +97,7 @@ if($env:SATTOOL_MSYS2_ROOT)
 if($LASTEXITCODE -ne 0)
 {
     $configure_logs = @(
+        Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-config.log" -ErrorAction SilentlyContinue
         Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-err.log" -ErrorAction SilentlyContinue
         Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-out.log" -ErrorAction SilentlyContinue
     )
