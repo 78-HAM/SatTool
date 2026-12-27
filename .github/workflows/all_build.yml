@@ -1,6 +1,14 @@
 name: Build All
 
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to rebuild (all also collects the complete release)
+        type: choice
+        default: all
+        options: [all, windows, android, linux, macos]
 
 env:
   # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
@@ -12,6 +20,7 @@ permissions:
 
 jobs:
   build_windows_x64:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-2022
 
     steps:
@@ -145,6 +154,7 @@ jobs:
           key: win-vcpkg-x64-${{ github.run_id }}
 
   build_windows_arm64:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-2022
 
     steps:
@@ -299,6 +309,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   build_android:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'android'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     strategy:
@@ -394,6 +405,7 @@ jobs:
           if-no-files-found: error
 
   build_ubuntu_2204:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     # The CMake configure and build commands are platform agnostic and should work equally
     # well on Windows or Mac.  You can convert this to a matrix build if you need
     # cross-platform coverage.
@@ -465,6 +477,7 @@ jobs:
           path: ${{github.workspace}}/build/out/*.AppImage
 
   build_ubuntu_2404:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     # The CMake configure and build commands are platform agnostic and should work equally
     # well on Windows or Mac.  You can convert this to a matrix build if you need
     # cross-platform coverage.
@@ -518,6 +531,7 @@ jobs:
           path: ${{github.workspace}}/build/*.deb
 
   build_linux_arm64:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     # The CMake configure and build commands are platform agnostic and should work equally
     # well on Windows or Mac.  You can convert this to a matrix build if you need
     # cross-platform coverage.
@@ -574,13 +588,14 @@ jobs:
           path: ${{github.workspace}}/build/*.deb
 
   build_macos_intel:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-15-intel
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Install build dependencies
-        run: brew install dylibbundler automake meson
+        run: brew install dylibbundler libtool autoconf automake meson
 
       - name: Cache dependencies
         uses: actions/cache@v4
@@ -592,7 +607,7 @@ jobs:
       - name: Build vcpkg
         shell: bash
         if: steps.macos-deps-intel.outputs.cache-hit != 'true'
-        run: $GITHUB_WORKSPACE/macOS/Configure-vcpkg.sh
+        run: bash "$GITHUB_WORKSPACE/macOS/Configure-vcpkg.sh"
 
       - name: Clean up vcpkg
         if: steps.macos-deps-intel.outputs.cache-hit != 'true'
@@ -630,7 +645,7 @@ jobs:
           MACOS_SIGNING_SIGNATURE: ${{ secrets.MACOS_SIGNING_SIGNATURE }}
           MACOS_NOTARIZATION_UN: ${{ secrets.MACOS_NOTARIZATION_UN }}
           MACOS_NOTARIZATION_PWD: ${{ secrets.MACOS_NOTARIZATION_PWD }}
-        run: $GITHUB_WORKSPACE/macOS/bundle.sh Intel
+        run: bash "$GITHUB_WORKSPACE/macOS/bundle.sh" Intel
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4
@@ -639,6 +654,7 @@ jobs:
           path: ${{github.workspace}}/build/*.dmg
 
   build_macos_silicon:
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-15
 
     steps:
@@ -657,7 +673,7 @@ jobs:
       - name: Build vcpkg
         shell: bash
         if: steps.macos-deps-silicon.outputs.cache-hit != 'true'
-        run: $GITHUB_WORKSPACE/macOS/Configure-vcpkg.sh
+        run: bash "$GITHUB_WORKSPACE/macOS/Configure-vcpkg.sh"
 
       - name: Clean up vcpkg
         if: steps.macos-deps-silicon.outputs.cache-hit != 'true'
@@ -695,7 +711,7 @@ jobs:
           MACOS_SIGNING_SIGNATURE: ${{ secrets.MACOS_SIGNING_SIGNATURE }}
           MACOS_NOTARIZATION_UN: ${{ secrets.MACOS_NOTARIZATION_UN }}
           MACOS_NOTARIZATION_PWD: ${{ secrets.MACOS_NOTARIZATION_PWD }}
-        run: $GITHUB_WORKSPACE/macOS/bundle.sh Silicon
+        run: bash "$GITHUB_WORKSPACE/macOS/bundle.sh" Silicon
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4
