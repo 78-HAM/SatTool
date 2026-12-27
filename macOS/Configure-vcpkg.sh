@@ -219,15 +219,8 @@ make install
 cd ../../..
 rm -rf uhd
 
-echo "Adding SDRPlay Library..."
-curl -LJ --output sdrplay-macos.zip https://www.satdump.org/sdrplay-macos.zip
-unzip sdrplay-macos.zip
-cp sdrplay-macos/lib/* ../installed/osx-satdump/lib
-cp sdrplay-macos/include/* ../installed/osx-satdump/include
-cd ../installed/osx-satdump/lib
-ln -s libsdrplay_api.3.15.dylib libsdrplay_api.dylib
-cd -
-rm -rf sdrplay-macos*
+# SDRplay uses the headers bundled with the plugin and loads the official
+# API at runtime. Building does not require the obsolete SDK mirror.
 
 deactivate #Exit the venv
 echo "Done!"
