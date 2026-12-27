@@ -10,12 +10,17 @@ diff --git a/scripts/cmake/vcpkg_acquire_msys.cmake b/scripts/cmake/vcpkg_acquir
 +            message(FATAL_ERROR "Managed MSYS2 does not support ad-hoc package downloads")
 +        endif()
 +        file(TO_CMAKE_PATH "$ENV{SATTOOL_MSYS2_ROOT}" msys_root)
-+        foreach(tool bash make autoconf automake ar ranlib which pkg-config)
++        foreach(tool bash make autoconf automake ar ranlib which)
 +            if(NOT EXISTS "${msys_root}/usr/bin/${tool}" AND
 +               NOT EXISTS "${msys_root}/usr/bin/${tool}.exe")
 +                message(FATAL_ERROR "The managed MSYS2 installation is missing ${tool}")
 +            endif()
 +        endforeach()
++        if(NOT EXISTS "${msys_root}/usr/bin/pkg-config" AND
++           NOT EXISTS "${msys_root}/usr/bin/pkg-config.exe" AND
++           NOT EXISTS "${msys_root}/ucrt64/bin/pkg-config.exe")
++            message(FATAL_ERROR "The managed MSYS2 installation is missing pkg-config")
++        endif()
 +        message(STATUS "Using managed MSYS2 root at ${msys_root}")
 +        set("${out_msys_root}" "${msys_root}" PARENT_SCOPE)
 +        return()
