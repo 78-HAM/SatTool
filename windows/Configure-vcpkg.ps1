@@ -104,7 +104,16 @@ if($LASTEXITCODE -ne 0)
     foreach($log in $configure_logs)
     {
         Write-Output "--- $($log.Name) ---"
-        Get-Content -LiteralPath $log.FullName -Tail 100
+        if($log.Name -like "*-config.log")
+        {
+            Get-Content -LiteralPath $log.FullName |
+                Select-String -Pattern "conftest|cl\.exe|cannot create|fatal error|error LNK|link\.exe|compile" -Context 2, 4 |
+                Select-Object -Last 60
+        }
+        else
+        {
+            Get-Content -LiteralPath $log.FullName -Tail 100
+        }
     }
     throw "Installing vcpkg core dependencies for $platform failed with exit code $LASTEXITCODE"
 }
