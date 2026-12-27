@@ -337,10 +337,11 @@ jobs:
 
       - name: Install Android build tools
         run: |
-          sdkmanager 'platforms;android-27' 'build-tools;30.0.3' 'ndk;25.2.9519653' 'cmake;3.22.1'
+          sdkmanager 'platforms;android-27' 'build-tools;30.0.3' 'ndk;25.2.9519653' 'cmake;3.22.1' 'cmake;3.30.5'
           sudo apt-get update
           sudo apt-get install -y python3-mako ninja-build
-          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          # HDF5 2.0 requires CMake 3.26; keep 3.22.1 installed for the app's Gradle configuration.
+          echo "$ANDROID_HOME/cmake/3.30.5/bin" >> "$GITHUB_PATH"
 
       - name: Cache dependencies
         uses: actions/cache@v4
