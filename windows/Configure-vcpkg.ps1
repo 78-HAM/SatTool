@@ -96,8 +96,10 @@ if($env:SATTOOL_MSYS2_ROOT)
 .\vcpkg install --triplet $platform pthreads libjpeg-turbo tiff libpng glfw3 libusb fftw3 libxml2 portaudio nng zstd armadillo opencl curl[schannel] hdf5
 if($LASTEXITCODE -ne 0)
 {
-    $configure_logs = Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-err.log" -ErrorAction SilentlyContinue
-    $configure_logs += Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-out.log" -ErrorAction SilentlyContinue
+    $configure_logs = @(
+        Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-err.log" -ErrorAction SilentlyContinue
+        Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-out.log" -ErrorAction SilentlyContinue
+    )
     foreach($log in $configure_logs)
     {
         Write-Output "--- $($log.Name) ---"
