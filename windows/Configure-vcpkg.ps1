@@ -17,57 +17,21 @@ if($platform -eq "x64-windows")
 {
     $generator = "x64"
     $arch = "AMD64"
-    $sdrplay_arch = "x64"
 }
 elseif($platform -eq "x86-windows")
 {
     $generator = "Win32"
     $arch = "X86"
-    $sdrplay_arch = "x86"
 }
 elseif($platform -eq "arm64-windows")
 {
     $generator = "ARM64"
     $arch = "ARM64"
-    $sdrplay_arch = "arm64"
 }
 else
 {
     Write-Error "Unsupported platform: $platform"
     exit 1
-}
-
-function Receive-ValidatedZip([string]$uri, [string]$path)
-{
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $last_error = 'No download attempt completed'
-    for($attempt = 1; $attempt -le 5; $attempt++)
-    {
-        $archive = $null
-        try
-        {
-            if(Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-            Invoke-WebRequest -Uri $uri -OutFile $path -TimeoutSec 120
-            $archive_path = (Resolve-Path -LiteralPath $path).Path
-            $archive = [System.IO.Compression.ZipFile]::OpenRead($archive_path)
-            if($archive.Entries.Count -eq 0) { throw 'The downloaded ZIP contains no entries' }
-            Write-Output "Downloaded and validated $path"
-            return
-        }
-        catch
-        {
-            $last_error = $_.Exception.Message
-        }
-        finally
-        {
-            if($null -ne $archive) { $archive.Dispose() }
-        }
-
-        if(Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-        if($attempt -lt 5) { Start-Sleep -Seconds ([Math]::Min(5 * $attempt, 20)) }
-    }
-
-    throw "Failed to download a complete ZIP from $uri after 5 attempts: $last_error"
 }
 
 if($env:PROCESSOR_ARCHITECTURE -ne $arch)
@@ -318,14 +282,11 @@ rm -recurse -force libad9361-iio
 if($platform -eq "x64-windows" -or $platform -eq "x86-windows")
 {
     Write-Output "Building LimeSuite..."
-    Receive-ValidatedZip -uri "https://www.satdump.org/FX3-SDK.zip" -path FX3-SDK.zip
-    Expand-Archive FX3-SDK.zip .
-    $fx3_arg = "-DFX3_SDK_PATH=$($(Get-Item .\FX3-SDK).FullName)"
     git clone https://github.com/myriadrf/LimeSuite # v23.11.0 (latest as of this writing) is not compatible with the latest MSVC
     cd LimeSuite
     $null = mkdir build-dir
     cd build-dir
-    cmake $build_args -DENABLE_GUI=OFF $fx3_arg ..
+    cmake $build_args -DENABLE_GUI=OFF ..
     cmake --build . --config Release
     cmake --install .
     cd ..\..
@@ -340,17 +301,11 @@ Clear-Content cmake/modules/FindLibUSB.cmake
 (Get-Content -raw CMakeLists.txt) -replace "(?ms)find_package\(LibPThreadsWin32\).*endif\(LIBUSB_FOUND\)", "" | Set-Content -Encoding ASCII CMakeLists.txt
 $null = mkdir build
 cd build
-cmake $build_args $fx3_arg -DTREAT_WARNINGS_AS_ERRORS=OFF -DLIBPTHREADSWIN32_INCLUDE_DIRS="$($standard_include)" -DLIBUSB_INCLUDE_DIRS="$($libusb_include)" -DLIBUSB_LIBRARIES="$($libusb_lib)" -DLIBPTHREADSWIN32_LIBRARIES="$($pthread_lib)" -DTEST_LIBBLADERF=OFF -DLIBUSB_FOUND=ON -DLIBPTHREADSWIN32_FOUND=ON -DLIBUSB_VERSION="$($(ls ..\..\..\..\installed\vcpkg\info\libusb*).BaseName.split('_')[1])" ..
+cmake $build_args -DTREAT_WARNINGS_AS_ERRORS=OFF -DLIBPTHREADSWIN32_INCLUDE_DIRS="$($standard_include)" -DLIBUSB_INCLUDE_DIRS="$($libusb_include)" -DLIBUSB_LIBRARIES="$($libusb_lib)" -DLIBPTHREADSWIN32_LIBRARIES="$($pthread_lib)" -DTEST_LIBBLADERF=OFF -DLIBUSB_FOUND=ON -DLIBPTHREADSWIN32_FOUND=ON -DLIBUSB_VERSION="$($(ls ..\..\..\..\installed\vcpkg\info\libusb*).BaseName.split('_')[1])" ..
 cmake --build . --config Release
 cmake --install .
 cd ..\..\..
 rm -recurse -force bladeRF
-
-# Not compatible with ARM at this time
-if($platform -eq "x64-windows" -or $platform -eq "x86-windows")
-{
-    rm -recurse -force FX3-SDK, FX3-SDK.zip
-}
 
 Write-Output "Building UHD..."
 git clone https://github.com/EttusResearch/uhd # v4.8 (latest as of this writing) is not compatible with the latest MSVC
@@ -365,16 +320,6 @@ rm -recurse -force uhd
 
 cd ..
 rm -recurse -force build
-
-#Install SDRPlay API
-Receive-ValidatedZip -uri "https://www.satdump.org/SDRPlay.zip" -path sdrplay.zip
-mkdir sdrplay | Out-Null
-Expand-Archive sdrplay.zip .
-cp sdrplay\API\inc\*.h installed\$platform\include
-cp sdrplay\API\$sdrplay_arch\sdrplay_api.dll installed\$platform\bin
-cp sdrplay\API\$sdrplay_arch\sdrplay_api.lib installed\$platform\lib
-Remove-Item sdrplay -Force -Recurse -ErrorAction SilentlyContinue
-Remove-Item sdrplay.zip
 
 #Clean Up (Some packages are silly)
 mv installed\$platform\lib\*.dll installed\$platform\bin\
