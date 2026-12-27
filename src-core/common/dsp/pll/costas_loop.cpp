@@ -39,12 +39,14 @@ namespace dsp
                 error = (tmp_val.real > 0.0f ? 1.0f : -1.0f) * tmp_val.imag - (tmp_val.imag > 0.0f ? 1.0f : -1.0f) * tmp_val.real;
                 break;
             case 8: // Order 8, 8-PSK
+            {
                 const float K = (sqrtf(2.0) - 1);
                 if (fabsf(tmp_val.real) >= fabsf(tmp_val.imag))
                     error = ((tmp_val.real > 0.0f ? 1.0f : -1.0f) * tmp_val.imag - (tmp_val.imag > 0.0f ? 1.0f : -1.0f) * tmp_val.real * K);
                 else
                     error = ((tmp_val.real > 0.0f ? 1.0f : -1.0f) * tmp_val.imag * K - (tmp_val.imag > 0.0f ? 1.0f : -1.0f) * tmp_val.real);
                 break;
+            }
             default:
                 break;
             }
