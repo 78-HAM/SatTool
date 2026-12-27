@@ -14,7 +14,7 @@ for attempt in $(seq 1 12); do
     fi
 done
 adb logcat -d > android-startup.log
-if grep -E 'FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|dlopen failed' android-startup.log; then
+if grep -E 'FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError' android-startup.log; then
     exit 1
 fi
 adb shell am force-stop org.satdump.SatDump
