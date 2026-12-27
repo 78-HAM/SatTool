@@ -18,11 +18,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Cache dependencies
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         id: win-deps-x64
         with:
           path: vcpkg
           key: win-deps-x64-${{ hashFiles('windows/Configure-vcpkg.ps1', 'windows/vcpkg-downloads/**') }}
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: win-vcpkg-x64-${{ github.run_id }}
+          restore-keys: win-vcpkg-x64-
 
       - name: Set up Python 3.13
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
@@ -71,6 +78,13 @@ jobs:
       - name: Install Aaronia RTSA API
         shell: cmd
         run: start /wait vcpkg\rtsa.exe /q2 /install
+
+      - name: Save configured dependencies
+        if: steps.win-deps-x64.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg
+          key: win-deps-x64-${{ hashFiles('windows/Configure-vcpkg.ps1', 'windows/vcpkg-downloads/**') }}
 
       - name: Add support to NSIS for long PATHs
         shell: powershell
@@ -123,6 +137,13 @@ jobs:
             ${{github.workspace}}/build/Release/*
             !${{github.workspace}}/build/Release/satdump-regression.exe
 
+      - name: Preserve completed vcpkg packages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: win-vcpkg-x64-${{ github.run_id }}
+
   build_windows_arm64:
     runs-on: windows-2022
 
@@ -130,11 +151,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Cache dependencies
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         id: win-deps-arm64
         with:
           path: vcpkg
           key: win-deps-arm64-${{ hashFiles('windows/Configure-vcpkg.ps1', 'windows/vcpkg-downloads/**') }}
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: win-vcpkg-arm64-${{ github.run_id }}
+          restore-keys: win-vcpkg-arm64-
 
       - name: Set up Python 3.13
         if: steps.win-deps-arm64.outputs.cache-hit != 'true'
@@ -173,6 +201,13 @@ jobs:
       - name: Clean up vcpkg
         if: steps.win-deps-arm64.outputs.cache-hit != 'true'
         run: rm -recurse -force $Env:GITHUB_WORKSPACE/vcpkg/packages, $Env:GITHUB_WORKSPACE/vcpkg/downloads, $Env:GITHUB_WORKSPACE/vcpkg/buildtrees
+
+      - name: Save configured dependencies
+        if: steps.win-deps-arm64.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg
+          key: win-deps-arm64-${{ hashFiles('windows/Configure-vcpkg.ps1', 'windows/vcpkg-downloads/**') }}
 
       - name: Add support to NSIS for long PATHs
         shell: powershell
@@ -231,6 +266,13 @@ jobs:
           name: SatDump-Windows_arm64_Regression
           path: build/Release/satdump-regression.exe
           if-no-files-found: error
+
+      - name: Preserve completed vcpkg packages
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: win-vcpkg-arm64-${{ github.run_id }}
 
   test_windows_arm64:
     needs: build_windows_arm64
