@@ -1,7 +1,7 @@
 diff --git a/scripts/cmake/vcpkg_find_fortran.cmake b/scripts/cmake/vcpkg_find_fortran.cmake
 --- a/scripts/cmake/vcpkg_find_fortran.cmake
 +++ b/scripts/cmake/vcpkg_find_fortran.cmake
-@@ -23,24 +23,35 @@
+@@ -23,24 +23,36 @@
              if("${VCPKG_TARGET_ARCHITECTURE}" STREQUAL "x86")
                  set(mingw_path mingw32)
                  set(machine_flag -m32)
@@ -29,6 +29,7 @@ diff --git a/scripts/cmake/vcpkg_find_fortran.cmake b/scripts/cmake/vcpkg_find_f
 -                )
 +                if(DEFINED ENV{SATTOOL_MSYS2_ROOT})
 +                    set(msys_root "$ENV{SATTOOL_MSYS2_ROOT}")
++                    set(mingw_path ucrt64)
 +                else()
 +                    vcpkg_acquire_msys(msys_root
 +                        NO_DEFAULT_PACKAGES
@@ -47,3 +48,35 @@ diff --git a/scripts/cmake/vcpkg_find_fortran.cmake b/scripts/cmake/vcpkg_find_f
              vcpkg_add_to_path(PREPEND "${mingw_bin}")
              vcpkg_list(APPEND additional_cmake_args
                  -DCMAKE_GNUtoMS=ON
+@@ -50,6 +62,7 @@
+ 
+             # This is for private use by vcpkg-gfortran
+             set(vcpkg_find_fortran_MSYS_ROOT "${msys_root}" PARENT_SCOPE)
++            set(vcpkg_find_fortran_MINGW_PATH "${mingw_path}" PARENT_SCOPE)
+             set(VCPKG_USE_INTERNAL_Fortran TRUE PARENT_SCOPE)
+             set(VCPKG_POLICY_SKIP_DUMPBIN_CHECKS enabled PARENT_SCOPE)
+             set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "${SCRIPTS}/toolchains/mingw.cmake" PARENT_SCOPE) # Switching to MinGW toolchain for Fortran
+diff --git a/ports/vcpkg-gfortran/portfile.cmake b/ports/vcpkg-gfortran/portfile.cmake
+--- a/ports/vcpkg-gfortran/portfile.cmake
++++ b/ports/vcpkg-gfortran/portfile.cmake
+@@ -31,7 +31,8 @@
+         message(FATAL_ERROR "Unsupported target architecture ${VCPKG_TARGET_ARCHITECTURE}!" )
+     endif()
+ 
+-    set(MINGW_BIN "${vcpkg_find_fortran_MSYS_ROOT}/mingw${MINGW_W_TARGET}/bin/")
++    set(MINGW_DIR "${vcpkg_find_fortran_MSYS_ROOT}/${vcpkg_find_fortran_MINGW_PATH}")
++    set(MINGW_BIN "${MINGW_DIR}/bin/")
+     set(MINGW_Fortran_DLLS
+         "${MINGW_BIN}/libgfortran-5.dll"
+         "${MINGW_BIN}/libquadmath-0.dll"
+@@ -41,8 +42,8 @@
+     file(MAKE_DIRECTORY ${CURRENT_PACKAGES_DIR}/bin ${CURRENT_PACKAGES_DIR}/debug/bin)
+     file(COPY ${MINGW_Fortran_DLLS} DESTINATION "${CURRENT_PACKAGES_DIR}/bin")
+     file(COPY ${MINGW_Fortran_DLLS} DESTINATION "${CURRENT_PACKAGES_DIR}/debug/bin")
+-    file(COPY "${vcpkg_find_fortran_MSYS_ROOT}/mingw${MINGW_W_TARGET}/share/licenses" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
+-    file(INSTALL "${vcpkg_find_fortran_MSYS_ROOT}/mingw${MINGW_W_TARGET}/share/licenses/crt/COPYING.MinGW-w64-runtime.txt" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}" RENAME copyright)
++    file(COPY "${MINGW_DIR}/share/licenses" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
++    file(INSTALL "${MINGW_DIR}/share/licenses/crt/COPYING.MinGW-w64-runtime.txt" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}" RENAME copyright)
+     set(VCPKG_POLICY_ALLOW_OBSOLETE_MSVCRT enabled)
+     set(VCPKG_POLICY_DLLS_WITHOUT_LIBS enabled)
+     set(VCPKG_POLICY_EMPTY_INCLUDE_FOLDER enabled)

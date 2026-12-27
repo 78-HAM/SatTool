@@ -19,8 +19,12 @@ Both target architectures use the x64 host tool because they run on x64 runners.
 
 `use-installed-msys2-fortran.patch` lets the pinned vcpkg Fortran helper reuse
 the MSYS2 installation supplied through `SATTOOL_MSYS2_ROOT`. The x64 Actions
-job installs `mingw-w64-x86_64-gcc-fortran` and passes this variable through the
+job installs `mingw-w64-ucrt-x86_64-gcc-fortran` and passes this variable through the
 vcpkg build environment. This avoids another set of expired MSYS2 downloads
 while preserving vcpkg's GNU-to-MS import library generation and runtime DLL
 packaging. ARM64 uses the existing CLAPACK dependency and does not enable this
 Fortran override.
+
+The managed tools use the UCRT64 environment: MSYS2 no longer publishes the
+MINGW64 Fortran package in its current package database. The helper retains the
+original MINGW32/MINGW64 fallback when no managed installation is provided.
