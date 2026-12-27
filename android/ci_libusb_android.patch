@@ -40,17 +40,12 @@ diff --git a/libusb/core.c b/libusb/core.c
 -	usbi_hotplug_init(_ctx);
 -
  	if (!ctx) {
- 		goto err_io_exit;
+diff --git a/libusb/os/linux_usbfs.c b/libusb/os/linux_usbfs.c
+--- a/libusb/os/linux_usbfs.c
++++ b/libusb/os/linux_usbfs.c
+@@ -530,4 +530,4 @@ static int android_jni_scan_devices(struct libusb_context *ctx)
+ 	if (!has_usbhost) {
+ 		usbi_dbg(ctx, "This device does not have the android.hardware.usb.host feature");
+-		return LIBUSB_ERROR_NOT_SUPPORTED;
++		return LIBUSB_SUCCESS;
  	}
- 
-+	usbi_hotplug_init(_ctx);
-+
- 	if (usbi_backend.init) {
- 		r = usbi_backend.init(_ctx);
- 		if (r)
- 			goto err_io_exit;
- 	}
- 
--	usbi_hotplug_init(_ctx);
--
- 	if (!ctx) {

@@ -19,9 +19,15 @@ public:
 
     void init()
     {
+        int hackrf_error = hackrf_init();
+        if (hackrf_error != HACKRF_SUCCESS)
+        {
+            logger->warn("Could not initialize HackRF support (error %d); HackRF devices will be unavailable", hackrf_error);
+            return;
+        }
+
         satdump::eventBus->register_handler<dsp::RegisterDSPSampleSourcesEvent>(registerSources);
         satdump::eventBus->register_handler<dsp::RegisterDSPSampleSinksEvent>(registerSinks);
-        hackrf_init();
         std::atexit(&HackRFSDRSupport::de_init);
     }
 
