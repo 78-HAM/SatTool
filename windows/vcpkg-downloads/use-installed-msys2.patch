@@ -33,10 +33,12 @@ diff --git a/scripts/cmake/vcpkg_acquire_msys.cmake b/scripts/cmake/vcpkg_acquir
 diff --git a/scripts/cmake/vcpkg_configure_make.cmake b/scripts/cmake/vcpkg_configure_make.cmake
 --- a/scripts/cmake/vcpkg_configure_make.cmake
 +++ b/scripts/cmake/vcpkg_configure_make.cmake
-@@ -258,1 +258,6 @@
+@@ -258,3 +258,8 @@
      set(src_dir "${arg_SOURCE_PATH}/${arg_PROJECT_SUBPATH}")
 +
 +    # Autoconf's MSVC compatibility helpers live in the source's build-aux directory.
 +    if(CMAKE_HOST_WIN32 AND arg_USE_WRAPPERS AND EXISTS "${src_dir}/build-aux/compile")
 +        vcpkg_add_to_path(PREPEND "${src_dir}/build-aux")
 +    endif()
+ 
+     set(requires_autogen OFF) # use autogen.sh
