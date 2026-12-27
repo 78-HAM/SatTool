@@ -15,6 +15,7 @@ project(SatDump)
 
 option(BUILD_GUI "Build the GUI" ON)
 option(BUILD_TESTING "Build the testing program" OFF)
+option(BUILD_REGRESSION_TESTS "Build automated regression tests" OFF)
 option(BUILD_TOOLS "Build the tools programs" OFF)
 option(BUILD_ZIQ "Build support for the custom ZIQ format" ON)
 option(BUILD_ZIQ2 "Build support for the custom ZIQ2 format (Very WIP)" OFF)
@@ -211,6 +212,11 @@ endif()
 
 if(BUILD_TESTING)
     add_subdirectory(src-testing)
+endif()
+
+if(BUILD_REGRESSION_TESTS AND NOT ANDROID)
+    enable_testing()
+    add_subdirectory(tests)
 endif()
 
 if(BUILD_TOOLS)

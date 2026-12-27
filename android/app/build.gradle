@@ -2,6 +2,7 @@ apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
 android {
+    namespace "org.satdump.SatDump"
     compileSdkVersion 27
     buildToolsVersion "30.0.3"
     ndkVersion "25.2.9519653"
@@ -12,11 +13,25 @@ android {
 
     defaultConfig {
         applicationId "org.satdump.SatDump"
-        namespace "org.satdump.SatDump"
         minSdkVersion 26
         targetSdkVersion 27
         versionCode 9
         versionName "1.2.3"
+
+        if (project.hasProperty('satdumpAbi')) {
+            ndk {
+                abiFilters project.property('satdumpAbi')
+            }
+        }
+        if (project.hasProperty('satdumpCi')) {
+            externalNativeBuild {
+                cmake {
+                    arguments '-DCMAKE_JOB_POOLS=compile=2;link=1',
+                              '-DCMAKE_JOB_POOL_COMPILE=compile',
+                              '-DCMAKE_JOB_POOL_LINK=link'
+                }
+            }
+        }
     }
 
     buildTypes {
@@ -44,6 +59,7 @@ android {
     externalNativeBuild {
         cmake {
             path "../CMakeLists.txt"
+            version "3.22.1"
         }
     }
 
