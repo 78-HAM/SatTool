@@ -1,6 +1,8 @@
 #include "audio_sink.h"
 #include "core/plugin.h"
 #include "logger.h"
+#include <algorithm>
+#include <limits>
 
 namespace audio
 {
@@ -53,27 +55,34 @@ namespace audio
     // https://github.com/cpuimage/resampler, just wanted something super basic
     int AudioSink::resample_s16(const int16_t *input, int16_t *output, int inSampleRate, int outSampleRate, int inputSize, int channels)
     {
-        if (input == NULL)
+        if (input == nullptr || inputSize <= 0 || inSampleRate <= 0 || outSampleRate <= 0 || channels <= 0)
             return 0;
-        uint64_t outputSize = (uint64_t)(inputSize * (double)outSampleRate / (double)inSampleRate);
-        outputSize -= outputSize % channels;
+
+        const uint64_t inputFrames = static_cast<uint64_t>(inputSize / channels);
+        if (inputFrames == 0)
+            return 0;
+        const uint64_t outputFrames = inputFrames * static_cast<uint64_t>(outSampleRate) / static_cast<uint64_t>(inSampleRate);
+        if (outputFrames > static_cast<uint64_t>(std::numeric_limits<int>::max()) / static_cast<uint64_t>(channels))
+            return 0;
+        const uint64_t outputSize = outputFrames * static_cast<uint64_t>(channels);
         if (output == NULL)
-            return outputSize;
-        double stepDist = ((double)inSampleRate / (double)outSampleRate);
-        const uint64_t fixedFraction = (1LL << 32);
-        const double normFixed = (1.0 / (1LL << 32));
-        uint64_t step = ((uint64_t)(stepDist * fixedFraction + 0.5));
-        uint64_t curOffset = 0;
-        for (uint32_t i = 0; i < outputSize; i += 1)
+            return static_cast<int>(outputSize);
+
+        const double stepDist = static_cast<double>(inSampleRate) / static_cast<double>(outSampleRate);
+        for (uint64_t frame = 0; frame < outputFrames; frame++)
         {
+            const double sourcePosition = std::min(static_cast<double>(frame) * stepDist, static_cast<double>(inputFrames - 1));
+            const uint64_t leftFrame = std::min(static_cast<uint64_t>(sourcePosition), inputFrames - 1);
+            const uint64_t rightFrame = std::min(leftFrame + 1, inputFrames - 1);
+            const double fraction = sourcePosition - static_cast<double>(leftFrame);
+
             for (int c = 0; c < channels; c += 1)
             {
-                *output++ = (int16_t)(input[c] + (input[c + channels] - input[c]) * ((double)(curOffset >> 32) + ((curOffset & (fixedFraction - 1)) * normFixed)));
+                const int16_t left = input[leftFrame * channels + c];
+                const int16_t right = input[rightFrame * channels + c];
+                *output++ = static_cast<int16_t>(left + (right - left) * fraction);
             }
-            curOffset += step;
-            input += (curOffset >> 32) * channels;
-            curOffset &= (fixedFraction - 1);
         }
-        return outputSize;
+        return static_cast<int>(outputSize);
     }
 }
