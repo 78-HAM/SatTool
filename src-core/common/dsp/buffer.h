@@ -297,7 +297,7 @@ namespace dsp
             return readable;
         }
 
-        int write(T *data, int len)
+        int write(const T *data, int len)
         {
             int dataWritten = 0;
             int toWrite = 0;
