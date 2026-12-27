@@ -1,6 +1,5 @@
 """Check that an APK contains the requested ABI, native libraries and assets."""
 import argparse
-import json
 from pathlib import Path
 import struct
 from zipfile import ZipFile
@@ -27,7 +26,11 @@ with ZipFile(args.apk) as apk:
                 raise RuntimeError(f"Invalid ELF header: {name}")
             if (header[4], struct.unpack_from("<H", header, 18)[0]) != machines[args.abi]:
                 raise RuntimeError(f"Wrong native architecture: {name}")
-    json.loads(apk.read("assets/satdump_cfg.json"))
+    # SatDump's configuration uses JSON comments; compare the packaged source
+    # bytes instead of sending it through a strict JSON parser.
+    configuration = Path(__file__).resolve().parents[1] / "satdump_cfg.json"
+    if apk.read("assets/satdump_cfg.json") != configuration.read_bytes():
+        raise RuntimeError("Packaged configuration differs from this source revision")
     for directory in ["assets/resources/", "assets/pipelines/"]:
         if not any(name.startswith(directory) and not name.endswith("/") for name in names):
             raise RuntimeError(f"Missing assets: {directory}")

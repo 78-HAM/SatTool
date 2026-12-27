@@ -119,7 +119,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SatDump-Windows_x64_Portable
-          path: ${{github.workspace}}/build/Release/*
+          path: |
+            ${{github.workspace}}/build/Release/*
+            !${{github.workspace}}/build/Release/satdump-regression.exe
 
   build_windows_arm64:
     runs-on: windows-2022
@@ -219,7 +221,40 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SatDump-Windows_arm64_Portable
-          path: ${{github.workspace}}/build/Release/*
+          path: |
+            ${{github.workspace}}/build/Release/*
+            !${{github.workspace}}/build/Release/satdump-regression.exe
+
+      - name: Upload ARM64 regression executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: SatDump-Windows_arm64_Regression
+          path: build/Release/satdump-regression.exe
+          if-no-files-found: error
+
+  test_windows_arm64:
+    needs: build_windows_arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SatDump-Windows_arm64_Portable
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: SatDump-Windows_arm64_Regression
+          path: package
+      - name: Run ARM64 regressions and packaged CLI
+        working-directory: package
+        shell: pwsh
+        run: |
+          foreach ($testCase in 'resampler-float', 'resampler-complex', 'resampler-validation', 'smart-resampler', 'audio-resampler', 'image', 'ring-buffer') {
+            & ./satdump-regression.exe $testCase
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & ./satdump.exe version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   build_android:
     runs-on: ubuntu-22.04
@@ -625,6 +660,22 @@ jobs:
         with:
           name: SatDump-macOS-Silicon
           path: ${{github.workspace}}/build/*.dmg
+
+  prepare_release_packages:
+    needs: [build_windows_x64, build_windows_arm64, test_windows_arm64, build_ubuntu_2204, build_ubuntu_2404, build_linux_arm64, build_macos_intel, build_macos_silicon, build_android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect complete release packages
+        run: python3 ci/collect_release.py artifacts release-packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SatTool-Full-Release-${{ github.sha }}
+          path: release-packages/*
+          if-no-files-found: error
 
   # Yes, since I was asked to do like SDR++ for this I did look at how Ryzerth has done it :-)
   update_nightly_release:
