@@ -29,3 +29,14 @@ diff --git a/scripts/cmake/vcpkg_acquire_msys.cmake b/scripts/cmake/vcpkg_acquir
      z_vcpkg_acquire_msys_declare_all_packages()
      if(NOT "${arg_Z_DECLARE_EXTRA_PACKAGES_COMMAND}" STREQUAL "")
          cmake_language(CALL "${arg_Z_DECLARE_EXTRA_PACKAGES_COMMAND}")
+
+diff --git a/scripts/cmake/vcpkg_configure_make.cmake b/scripts/cmake/vcpkg_configure_make.cmake
+--- a/scripts/cmake/vcpkg_configure_make.cmake
++++ b/scripts/cmake/vcpkg_configure_make.cmake
+@@ -258,1 +258,6 @@
+     set(src_dir "${arg_SOURCE_PATH}/${arg_PROJECT_SUBPATH}")
++
++    # Autoconf's MSVC compatibility helpers live in the source's build-aux directory.
++    if(CMAKE_HOST_WIN32 AND arg_USE_WRAPPERS AND EXISTS "${src_dir}/build-aux/compile")
++        vcpkg_add_to_path(PREPEND "${src_dir}/build-aux")
++    endif()
