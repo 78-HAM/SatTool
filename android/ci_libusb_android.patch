@@ -1,0 +1,56 @@
+diff --git a/libusb/core.c b/libusb/core.c
+--- a/libusb/core.c
++++ b/libusb/core.c
+@@ -29,5 +29,7 @@
+ #endif
+ #include <stdio.h>
++#include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ #ifdef HAVE_SYSLOG
+ #include <syslog.h>
+@@ -2287,11 +2289,15 @@ int API_EXPORTED libusb_init(libusb_context **ctx)
+ {
+ 	// Absolutely massive hack, but this allows NOT patching any of the libraries!
+ 	char const* tmp_ = getenv( "LIBUSB_ANDROID_JVM_PTR" );
+ 	if(tmp_ != NULL)
+ 	{
+-		struct android_app *g_App;
+-		sscanf(tmp_, "%llu", &g_App);
+-		libusb_set_option(NULL, LIBUSB_OPTION_ANDROID_JAVAVM, g_App->activity->vm, 0);
++		char *end = NULL;
++		unsigned long long app_ptr = strtoull(tmp_, &end, 10);
++		if (end != tmp_ && *end == '\0' && app_ptr != 0) {
++			struct android_app *g_App = (struct android_app *)(uintptr_t)app_ptr;
++			if (g_App->activity != NULL && g_App->activity->vm != NULL)
++				libusb_set_option(NULL, LIBUSB_OPTION_ANDROID_JAVAVM, g_App->activity->vm, 0);
++		}
+ 	}
+ 
+ 	size_t priv_size = usbi_backend.context_priv_size;
+@@ -2357,9 +2363,9 @@ int API_EXPORTED libusb_init(libusb_context **ctx)
++	usbi_hotplug_init(_ctx);
++
+ 	if (usbi_backend.init) {
+ 		r = usbi_backend.init(_ctx);
+ 		if (r)
+ 			goto err_io_exit;
+ 	}
+ 
+-	usbi_hotplug_init(_ctx);
+-
+ 	if (!ctx) {
+ 		goto err_io_exit;
+ 	}
+ 
++	usbi_hotplug_init(_ctx);
++
+ 	if (usbi_backend.init) {
+ 		r = usbi_backend.init(_ctx);
+ 		if (r)
+ 			goto err_io_exit;
+ 	}
+ 
+-	usbi_hotplug_init(_ctx);
+-
+ 	if (!ctx) {

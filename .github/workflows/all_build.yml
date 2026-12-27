@@ -343,12 +343,17 @@ jobs:
           # HDF5 2.0 requires CMake 3.26; keep 3.22.1 installed for the app's Gradle configuration.
           echo "$ANDROID_HOME/cmake/3.30.5/bin" >> "$GITHUB_PATH"
 
+      - name: Patch Android libusb initialization
+        run: |
+          git -C android/deps apply --check --ignore-space-change ../ci_libusb_android.patch
+          git -C android/deps apply --ignore-space-change ../ci_libusb_android.patch
+
       - name: Cache dependencies
         uses: actions/cache@v4
         id: android-deps
         with:
           path: android/deps/output/${{ matrix.abi }}
-          key: android-deps-${{ runner.os }}-${{ matrix.abi }}-ndk25-${{ hashFiles('android/deps/build.sh', 'android/ci_prepare_deps.py') }}
+          key: android-deps-${{ runner.os }}-${{ matrix.abi }}-ndk25-${{ hashFiles('android/deps/build.sh', 'android/ci_prepare_deps.py', 'android/ci_libusb_android.patch') }}
 
       - name: Build dependencies
         if: steps.android-deps.outputs.cache-hit != 'true'
