@@ -83,7 +83,9 @@ Copy-Item -LiteralPath $openblas_patch -Destination downloads\openblas-fix-arm64
 if($env:SATTOOL_MSYS2_ROOT)
 {
     $fortran_patch = Join-Path $PSScriptRoot 'vcpkg-downloads\use-installed-msys2-fortran.patch'
-    git apply -- $fortran_patch
+    # vcpkg marks its CRLF CMake files as -text; tolerate those line endings
+    # while keeping the bundled diff in LF form.
+    git apply --ignore-space-change -- $fortran_patch
     if($LASTEXITCODE -ne 0) { throw "Patching the vcpkg Fortran toolchain failed with exit code $LASTEXITCODE" }
 }
 
