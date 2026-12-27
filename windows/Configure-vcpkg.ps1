@@ -94,7 +94,17 @@ if($env:SATTOOL_MSYS2_ROOT)
 
 # Core packages. libxml2 is for libiio
 .\vcpkg install --triplet $platform pthreads libjpeg-turbo tiff libpng glfw3 libusb fftw3 libxml2 portaudio nng zstd armadillo opencl curl[schannel] hdf5
-if($LASTEXITCODE -ne 0) { throw "Installing vcpkg core dependencies for $platform failed with exit code $LASTEXITCODE" }
+if($LASTEXITCODE -ne 0)
+{
+    $configure_logs = Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-err.log" -ErrorAction SilentlyContinue
+    $configure_logs += Get-ChildItem -Path buildtrees\libiconv -File -Filter "config-$platform-*-out.log" -ErrorAction SilentlyContinue
+    foreach($log in $configure_logs)
+    {
+        Write-Output "--- $($log.Name) ---"
+        Get-Content -LiteralPath $log.FullName -Tail 100
+    }
+    throw "Installing vcpkg core dependencies for $platform failed with exit code $LASTEXITCODE"
+}
 
 # Entirely for UHD...
 .\vcpkg install --triplet $platform boost-chrono boost-date-time boost-filesystem boost-program-options boost-system boost-serialization boost-thread `
