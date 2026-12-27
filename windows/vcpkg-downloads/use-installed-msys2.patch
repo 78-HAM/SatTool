@@ -1,0 +1,26 @@
+diff --git a/scripts/cmake/vcpkg_acquire_msys.cmake b/scripts/cmake/vcpkg_acquire_msys.cmake
+--- a/scripts/cmake/vcpkg_acquire_msys.cmake
++++ b/scripts/cmake/vcpkg_acquire_msys.cmake
+@@ -173,6 +173,22 @@ function(vcpkg_acquire_msys out_msys_root)
+         message(WARNING "vcpkg_acquire_msys was passed extra arguments: ${arg_UNPARSED_ARGUMENTS}")
+     endif()
+ 
++    if(DEFINED ENV{SATTOOL_MSYS2_ROOT})
++        if(arg_DIRECT_PACKAGES OR arg_Z_ALL_PACKAGES)
++            message(FATAL_ERROR "Managed MSYS2 does not support ad-hoc package downloads")
++        endif()
++        file(TO_CMAKE_PATH "$ENV{SATTOOL_MSYS2_ROOT}" msys_root)
++        foreach(tool bash make autoconf automake ar ranlib which pkg-config)
++            if(NOT EXISTS "${msys_root}/usr/bin/${tool}" AND
++               NOT EXISTS "${msys_root}/usr/bin/${tool}.exe")
++                message(FATAL_ERROR "The managed MSYS2 installation is missing ${tool}")
++            endif()
++        endforeach()
++        message(STATUS "Using managed MSYS2 root at ${msys_root}")
++        set("${out_msys_root}" "${msys_root}" PARENT_SCOPE)
++        return()
++    endif()
++
+     z_vcpkg_acquire_msys_declare_all_packages()
+     if(NOT "${arg_Z_DECLARE_EXTRA_PACKAGES_COMMAND}" STREQUAL "")
+         cmake_language(CALL "${arg_Z_DECLARE_EXTRA_PACKAGES_COMMAND}")

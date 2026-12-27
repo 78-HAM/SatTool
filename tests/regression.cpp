@@ -1,4 +1,5 @@
 #include "common/dsp/buffer.h"
+#include "common/audio/audio_sink.h"
 #include "common/dsp/resamp/rational_resampler.h"
 #include "common/dsp/resamp/smart_resampler.h"
 #include "common/image/image.h"
@@ -116,6 +117,29 @@ namespace
         }
     }
 
+    void audio_resampler()
+    {
+        // The final upsampled phase must repeat the last complete input frame.
+        const int16_t mono[] = {100, 200};
+        std::array<int16_t, 6> output{{-999, -999, -999, -999, -999, -999}};
+        require(audio::AudioSink::resample_s16(mono, nullptr, 1, 2, 2, 1) == 4, "Audio size query failed");
+        require(audio::AudioSink::resample_s16(mono, output.data() + 1, 1, 2, 2, 1) == 4, "Audio upsampling failed");
+        require(output == std::array<int16_t, 6>{{-999, 100, 150, 200, 200, -999}}, "Audio endpoint interpolation failed");
+        const int16_t stereo[] = {10, 100, 30, 300, 12345};
+        std::array<int16_t, 10> two_channels;
+        two_channels.fill(-999);
+        require(audio::AudioSink::resample_s16(stereo, two_channels.data() + 1, 1, 2, 5, 2) == 8,
+                "Incomplete stereo frame was not discarded");
+        require(two_channels == std::array<int16_t, 10>{{-999, 10, 100, 20, 200, 30, 300, 30, 300, -999}},
+                "Audio resampling mixed channels or overran the last frame");
+        require(audio::AudioSink::resample_s16(mono, nullptr, 0, 2, 2, 1) == 0, "Zero input rate accepted");
+        require(audio::AudioSink::resample_s16(mono, nullptr, 1, 0, 2, 1) == 0, "Zero output rate accepted");
+        require(audio::AudioSink::resample_s16(mono, nullptr, 1, 2, 2, 0) == 0, "Zero channels accepted");
+        require(audio::AudioSink::resample_s16(mono, nullptr, 1, 2, -1, 1) == 0, "Negative audio size accepted");
+        require(audio::AudioSink::resample_s16(mono, nullptr, 1, std::numeric_limits<int>::max(), 2, 1) == 0,
+                "Audio output size overflow accepted");
+    }
+
     void images()
     {
         for (int depth : {8, 16})
@@ -185,6 +209,7 @@ int main(int argc, char **argv)
         else if (test == "resampler-complex") resampler<complex_t>();
         else if (test == "resampler-validation") resampler_validation();
         else if (test == "smart-resampler") smart_resampler();
+        else if (test == "audio-resampler") audio_resampler();
         else if (test == "image") images();
         else if (test == "ring-buffer") ring_buffer();
         else throw std::runtime_error("Unknown regression case");

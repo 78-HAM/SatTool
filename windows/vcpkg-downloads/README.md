@@ -28,3 +28,10 @@ Fortran override.
 The managed tools use the UCRT64 environment: MSYS2 no longer publishes the
 MINGW64 Fortran package in its current package database. The helper retains the
 original MINGW32/MINGW64 fallback when no managed installation is provided.
+
+`use-installed-msys2.patch` also uses that managed installation for Autotools
+ports such as libiconv. Actions installs the required MSYS tools through pacman,
+so the pinned helper does not try to fetch expired binutils and runtime archives.
+The helper verifies its required tools before returning the managed root. It
+rejects ad-hoc download requests; builds without the override retain the original
+vcpkg acquisition behavior.
