@@ -90,7 +90,7 @@ if($env:SATTOOL_MSYS2_ROOT)
 }
 
 # Core packages. libxml2 is for libiio
-.\vcpkg install --triplet $platform pthreads libjpeg-turbo tiff libpng glfw3 libusb fftw3 libxml2 portaudio nng zstd armadillo opencl curl[schannel] hdf5
+.\vcpkg install --triplet $platform pthreads libjpeg-turbo tiff libpng glfw3 libusb fftw3 libxml2 portaudio nng zstd armadillo opencl curl[schannel] hdf5 protobuf grpc
 if($LASTEXITCODE -ne 0)
 {
     $configure_logs = @(
