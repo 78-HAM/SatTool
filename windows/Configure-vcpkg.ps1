@@ -78,6 +78,15 @@ if((Get-FileHash -LiteralPath $openblas_patch -Algorithm SHA512).Hash -ne $openb
 $null = New-Item -ItemType Directory -Path downloads -Force
 Copy-Item -LiteralPath $openblas_patch -Destination downloads\openblas-fix-arm64-windows-uwp.patch
 
+# Reuse the Actions-managed MinGW compiler without changing vcpkg's GNU-to-MS
+# import library generation or its Fortran runtime DLL packaging.
+if($env:SATTOOL_MSYS2_ROOT)
+{
+    $fortran_patch = Join-Path $PSScriptRoot 'vcpkg-downloads\use-installed-msys2-fortran.patch'
+    git apply -- $fortran_patch
+    if($LASTEXITCODE -ne 0) { throw "Patching the vcpkg Fortran toolchain failed with exit code $LASTEXITCODE" }
+}
+
 # Core packages. libxml2 is for libiio
 .\vcpkg install --triplet $platform pthreads libjpeg-turbo tiff libpng glfw3 libusb fftw3 libxml2 portaudio nng zstd armadillo opencl curl[schannel] hdf5
 if($LASTEXITCODE -ne 0) { throw "Installing vcpkg core dependencies for $platform failed with exit code $LASTEXITCODE" }

@@ -16,3 +16,11 @@ The Windows Actions jobs also supply a host pkg-config executable through
 `PKG_CONFIG` and preserve that variable with `VCPKG_KEEP_ENV_VARS`. This avoids
 the pinned vcpkg helper downloading MSYS2 packages that have expired upstream.
 Both target architectures use the x64 host tool because they run on x64 runners.
+
+`use-installed-msys2-fortran.patch` lets the pinned vcpkg Fortran helper reuse
+the MSYS2 installation supplied through `SATTOOL_MSYS2_ROOT`. The x64 Actions
+job installs `mingw-w64-x86_64-gcc-fortran` and passes this variable through the
+vcpkg build environment. This avoids another set of expired MSYS2 downloads
+while preserving vcpkg's GNU-to-MS import library generation and runtime DLL
+packaging. ARM64 uses the existing CLAPACK dependency and does not enable this
+Fortran override.

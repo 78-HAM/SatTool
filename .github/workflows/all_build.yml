@@ -38,20 +38,23 @@ jobs:
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
         uses: microsoft/setup-msbuild@v2
 
-      - name: Set up pkg-config
+      - name: Set up MSYS2 build tools
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
         id: msys2
         with:
           msystem: MINGW64
           update: true
-          install: mingw-w64-x86_64-pkgconf
+          install: >-
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-gcc-fortran
 
       - name: Configure vcpkg
         if: steps.win-deps-x64.outputs.cache-hit != 'true'
         env:
           PKG_CONFIG: ${{ steps.msys2.outputs.msys2-location }}/mingw64/bin/pkg-config.exe
-          VCPKG_KEEP_ENV_VARS: PKG_CONFIG
+          SATTOOL_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          VCPKG_KEEP_ENV_VARS: PKG_CONFIG;SATTOOL_MSYS2_ROOT
         shell: powershell
         run: ${{github.workspace}}\windows\Configure-vcpkg.ps1 -platform x64-windows
 
