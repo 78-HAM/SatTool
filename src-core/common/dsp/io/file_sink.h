@@ -29,6 +29,7 @@ namespace dsp
         uint64_t current_size_out_raw = 0;
 
         int8_t *buffer_s8 = nullptr;
+        uint8_t *buffer_u8 = nullptr;
         int16_t *buffer_s16 = nullptr;
         int32_t *buffer_s32 = nullptr;
 
@@ -50,25 +51,26 @@ namespace dsp
 
         uint64_t get_written()
         {
+            std::lock_guard<std::mutex> lock(rec_mutex);
             return current_size_out;
         }
 
         uint64_t get_written_raw()
         {
+            std::lock_guard<std::mutex> lock(rec_mutex);
             return current_size_out_raw;
         }
 
         void stop_recording()
         {
-            if (d_sample_format == WAV_16)
-                wav_writer->finish_header(get_written());
-
-            rec_mutex.lock();
+            std::lock_guard<std::mutex> lock(rec_mutex);
+            if (should_work && wav_writer)
+                wav_writer->finish_header(current_size_out);
+            wav_writer.reset();
             should_work = false;
             current_size_out = 0;
             current_size_out_raw = 0;
             output_file.close();
-            rec_mutex.unlock();
         }
     };
 }

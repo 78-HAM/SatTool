@@ -18,6 +18,8 @@ namespace dsp
             std::shared_ptr<dsp::stream<complex_t>> output_stream;
             bool enabled;
             std::shared_ptr<FreqShiftBlock> freq_shiter;
+            double samplerate;
+            double freq;
         };
 
         std::map<std::string, VfoCFG> outputs;

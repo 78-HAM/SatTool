@@ -15,6 +15,7 @@ namespace dsp
         d_ntaps = taps.size();
         d_fftsize = (int)(2 * pow(2.0, ceil(log(double(d_ntaps)) / log(2.0)))) * 100;
         d_nsamples = d_fftsize - d_ntaps + 1;
+        this->output_stream = std::make_shared<dsp::stream<T>>(STREAM_BUFFER_SIZE + d_nsamples);
 
         printf("TAPS %d FFT %d SAMP %d\n", d_ntaps, d_fftsize, d_nsamples);
 
@@ -27,7 +28,7 @@ namespace dsp
         fft_inv = fftwf_plan_dft_1d(d_fftsize, fft_inv_in, fft_inv_out, FFTW_BACKWARD, FFTW_ESTIMATE);
 
         // Init buffer
-        buffer = create_volk_buffer<T>(2 * STREAM_BUFFER_SIZE);
+        buffer = create_volk_buffer<T>(STREAM_BUFFER_SIZE + d_nsamples);
 
         // Init taps
         float scale = 1.0 / d_fftsize;
@@ -46,6 +47,14 @@ namespace dsp
     template <typename T>
     FFTFilterBlock<T>::~FFTFilterBlock()
     {
+        if (fft_fwd)
+            fftwf_destroy_plan(fft_fwd);
+        if (fft_inv)
+            fftwf_destroy_plan(fft_inv);
+        fftwf_free(fft_fwd_in);
+        fftwf_free(fft_fwd_out);
+        fftwf_free(fft_inv_in);
+        fftwf_free(fft_inv_out);
         volk_free(buffer);
         volk_free(ffttaps_buffer);
         volk_free(tail);
@@ -71,7 +80,7 @@ namespace dsp
         }
         if constexpr (std::is_same_v<T, complex_t>)
         {
-            for (int i = 0; (i + d_nsamples) < in_buffer; i += d_nsamples)
+            for (int i = 0; (i + d_nsamples) <= in_buffer; i += d_nsamples)
             {
                 memcpy(fft_fwd_in, &buffer[i], d_nsamples * sizeof(complex_t));
                 consumed += d_nsamples;

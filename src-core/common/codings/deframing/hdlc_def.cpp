@@ -5,7 +5,8 @@ namespace ax25
     HDLCDeframer::HDLCDeframer(int length_min, int length_max)
         : d_len_min(length_min), d_len_max(length_max)
     {
-        wip_pkt = new uint8_t[d_len_max];
+        // The first bits of the closing flag may follow a full-size frame.
+        wip_pkt = new uint8_t[size_t(d_len_max) + 1]{};
     }
 
     HDLCDeframer::~HDLCDeframer()
@@ -42,7 +43,7 @@ namespace ax25
             {
                 if (bit)
                 {
-                    if (pos_in_pkt >= (int)d_len_min)
+                    if (pos_in_pkt >= 2 && pos_in_pkt >= (int)d_len_min && pos_in_pkt <= (int)d_len_max)
                     {
                         // CRC Check
                         uint16_t crc = wip_pkt[pos_in_pkt - 1] << 8 | wip_pkt[pos_in_pkt - 2];

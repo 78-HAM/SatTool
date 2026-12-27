@@ -105,11 +105,12 @@ namespace satdump
                                                                  int projections_image_width,
                                                                  int projections_image_height,
                                                                  nlohmann::json &target_cfg,
-                                                                 float *general_progress = nullptr)
+                                                                 float *general_progress = nullptr,
+                                                                 std::vector<float> *layer_opacities = nullptr)
     {
         std::vector<image::Image> layers_images;
 
-        for (int i = projection_layers.size() - 1; i >= 0; i--)
+        for (int i = static_cast<int>(projection_layers.size()) - 1; i >= 0; i--)
         {
             logger->info("Reprojecting layer %d...", i);
             ProjectionLayer &layer = projection_layers[i];
@@ -139,7 +140,11 @@ namespace satdump
             op.use_old_algorithm = layer.old_algo;
 
             image::Image res = reprojection::reproject(op, &layer.progress);
+            if (res.size() == 0)
+                continue;
             layers_images.push_back(res);
+            if (layer_opacities != nullptr)
+                layer_opacities->push_back(layer.opacity);
 
             if (general_progress != nullptr)
                 (*general_progress)++;

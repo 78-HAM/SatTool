@@ -12,6 +12,14 @@ namespace dvbs2
 {
     static const int cstln_amp = 1; // 75;
 
+    inline int s2_pilot_count(int frame_slot_count)
+    {
+        if (frame_slot_count <= 0)
+            return 0;
+
+        return (frame_slot_count - 1) / 16;
+    }
+
     struct s2_sof
     {
         static const uint32_t VALUE = 0x18d2e82;

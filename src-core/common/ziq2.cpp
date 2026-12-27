@@ -18,19 +18,6 @@ namespace ziq2
 #pragma pack(pop)
 #endif
 
-#ifdef _WIN32
-#define __attribute__(x)
-#pragma pack(push, 1)
-#endif
-    struct ziq2_iq_pkt_hdr_t
-    {
-        uint8_t bit_depth;
-        float scale;
-    } __attribute__((packed));
-#ifdef _WIN32
-#pragma pack(pop)
-#endif
-
     int ziq2_write_info_pkt(uint8_t *output, uint64_t samplerate, bool sync)
     {
         if (sync)

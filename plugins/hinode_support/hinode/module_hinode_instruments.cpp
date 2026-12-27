@@ -85,10 +85,12 @@ namespace hinode
             ImageRecomposer recomp_xrt_obs1, recomp_xrt_obs2;
             ImageRecomposer recomp_eis_obs1, recomp_eis_obs2;
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)cadu, 1024);
+                if (!data_in)
+                    break;
 
                 // Check RS
                 int errors[4];

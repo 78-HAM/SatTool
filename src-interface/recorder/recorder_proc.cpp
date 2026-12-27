@@ -229,10 +229,12 @@ namespace satdump
 
     void RecorderApplication::start_recording()
     {
-        splitter->set_enabled("record", true);
         load_rec_path_data();
         std::string filename = recording_path + prepareBasebandFileName(getTime(), get_samplerate(), frequency_hz);
         recorder_filename = file_sink->start_recording(filename, get_samplerate());
+        if (recorder_filename.empty())
+            return;
+        splitter->set_enabled("record", true);
         logger->info("Recording to " + recorder_filename);
         is_recording = true;
     }

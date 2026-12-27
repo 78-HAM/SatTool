@@ -70,11 +70,15 @@ namespace goes
             assember_rhcp.ignore_crc = assember_lhcp.ignore_crc = d_parameters.contains("ignore_crc") ? d_parameters["ignore_crc"].get<bool>() : false;
             assember_rhcp.processor = assember_lhcp.processor = std::make_shared<GRBDataProcessor>(directory, &image_saving_th);
 
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)&cadu, 2048);
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)&cadu, 2048);
 

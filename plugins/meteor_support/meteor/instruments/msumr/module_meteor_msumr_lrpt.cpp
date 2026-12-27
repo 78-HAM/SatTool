@@ -133,9 +133,11 @@ namespace meteor
             nlohmann::json msu_mr_telemetry_calib;
             std::vector<std::vector<std::pair<uint16_t, uint16_t>>> calibration_info(6);
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 data_in.read((char *)&cadu, 1024);
+                if (!data_in)
+                    break;
 
                 ccsds::ccsds_aos::VCDU vcdu = ccsds::ccsds_aos::parseVCDU(cadu);
 

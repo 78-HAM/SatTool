@@ -97,7 +97,9 @@ namespace dvbs2
 
     int BBFrameTSParser::work(uint8_t *bbframe, int cnt, uint8_t *tsframes, int buffer_outsize)
     {
-        int in_p = 0;
+        if (kbch < 80)
+            return 0;
+
         int out_p = 0;
         int tei_p = 0;
         uint8_t tmp;
@@ -108,17 +110,12 @@ namespace dvbs2
 
         for (int currentBBIndex = 0; currentBBIndex < cnt; currentBBIndex++)
         {
+            int in_p = 0;
             uint8_t *bbf = &bbframe[(kbch / 8) * currentBBIndex]; // Current bbframe
 
             // Check CRC
-            unsigned int crc_check = check_crc8(bbf, 80);
-
-            if (crc_check == 0)
-                crc_check = true;
-            else
-                crc_check = false;
-
-            if (crc_check != true)
+            bool check_sync_distance = check_crc8(bbf, 80) == 0;
+            if (!check_sync_distance)
             {
                 synched = false;
                 // logger->info("BBHeader CRC Fail");
@@ -129,7 +126,7 @@ namespace dvbs2
             BBHeader header(bbf);
 
             // Validate header
-            if (header.dfl > max_dfl)
+            if (header.dfl > max_dfl || header.dfl / 8 > (kbch / 8) - 10)
             {
                 synched = false;
                 // logger->info("DFL Too long!");
@@ -143,17 +140,27 @@ namespace dvbs2
                 continue;
             }
 
-            df_remaining = header.dfl / 8;
+            unsigned int data_field_bytes = header.dfl / 8;
+            unsigned int sync_bytes = header.syncd / 8 + 1;
+            if (header.syncd != 0xffff && sync_bytes > data_field_bytes)
+            {
+                synched = false;
+                continue;
+            }
+            df_remaining = data_field_bytes;
 
             // Skip header to datafield
             bbf += 10;
 
             if (!synched)
             {
+                if (header.syncd == 0xffff)
+                    continue;
+
                 // logger->info("Resynchronizing...");
 
-                bbf += header.syncd / 8 + 1;
-                df_remaining -= header.syncd / 8 + 1;
+                bbf += sync_bytes;
+                df_remaining -= sync_bytes;
 
                 count = 0;
                 synched = true;
@@ -191,12 +198,12 @@ namespace dvbs2
 
                     count++;
 
-                    if (crc_check == true)
+                    if (check_sync_distance)
                     {
                         if (distance != (unsigned int)header.syncd / 8)
                             synched = false;
 
-                        crc_check = false;
+                        check_sync_distance = false;
                     }
                 }
                 else if (count == TS_SIZE)

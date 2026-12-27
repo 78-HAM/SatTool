@@ -75,11 +75,15 @@ namespace fengyun3
         bool invert_branches = false;
         int noSyncRuns = 0, viterbiNoSyncRun = 0;
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)soft_buffer, BUFFER_SIZE * 2);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)soft_buffer, BUFFER_SIZE * 2);
 
@@ -103,7 +107,7 @@ namespace fengyun3
             }
             vout = std::min(v1, v2);
 
-            if (viterbi1.getState() == 0 || viterbi1.getState() == 0)
+            if (viterbi1.getState() == 0 || viterbi2.getState() == 0)
             {
                 viterbiNoSyncRun++;
 
@@ -113,8 +117,11 @@ namespace fengyun3
                         shift = 1;
                     else
                         shift = 0;
+                    viterbiNoSyncRun = 0;
                 }
             }
+            else
+                viterbiNoSyncRun = 0;
 
             // Perform differential decoding
             diff.work2(invert_branches ? viterbi1_out : viterbi2_out, invert_branches ? viterbi2_out : viterbi1_out, vout, diff_out);

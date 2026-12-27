@@ -68,6 +68,8 @@ namespace xrit
                     data_in.read((char *)ts_frames, 188);
                 else
                     input_fifo->read((uint8_t *)ts_frames, 188);
+                if (input_data_type == DATA_FILE && data_in.gcount() != 188)
+                    break;
                 ts_cnt = 1;
             }
             else
@@ -77,6 +79,8 @@ namespace xrit
                     data_in.read((char *)bb_buffer, bbframe_size / 8);
                 else
                     input_fifo->read((uint8_t *)bb_buffer, bbframe_size / 8);
+                if (input_data_type == DATA_FILE && data_in.gcount() != bbframe_size / 8)
+                    break;
                 ts_cnt = ts_extractor.work(bb_buffer, 1, ts_frames, 188 * 100);
             }
 
@@ -91,7 +95,7 @@ namespace xrit
 
                 for (std::vector<uint8_t> payload : frames)
                 {
-                    if (payload[40] == 0x1a && payload[41] == 0xcf && payload[42] == 0xfc && payload[43] == 0x1d && payload.size() >= 1024) // Check this is a CADU and not other IP data
+                    if (payload.size() >= 40 + 1024 && payload[40] == 0x1a && payload[41] == 0xcf && payload[42] == 0xfc && payload[43] == 0x1d) // Check this is a CADU and not other IP data
                     {
                         if (output_data_type == DATA_FILE)
                             data_out.write((char *)&payload[40], 1024);
@@ -107,7 +111,8 @@ namespace xrit
             if (time(NULL) % 10 == 0 && lastTime != time(NULL))
             {
                 lastTime = time(NULL);
-                logger->info("Progress " + std::to_string(round(((double)progress / (double)filesize) * 1000.0) / 10.0) + "%%");
+                if (filesize > 0)
+                    logger->info("Progress " + std::to_string(round(((double)progress / (double)filesize) * 1000.0) / 10.0) + "%%");
             }
         }
 

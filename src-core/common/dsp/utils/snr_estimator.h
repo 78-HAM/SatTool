@@ -26,6 +26,7 @@ private:
     float d_y1, d_y2;
     float d_alpha, d_beta;
     float d_signal, d_noise;
+    bool d_initialized = false;
 
 public:
     /*! Constructor

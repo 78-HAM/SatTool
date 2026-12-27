@@ -45,11 +45,15 @@ namespace orb
             l3_parser.directory = l3_dir;
         }
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)cadu, 1024);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)cadu, 1024);
 

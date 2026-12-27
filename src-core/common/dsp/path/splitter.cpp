@@ -27,6 +27,7 @@ namespace dsp
 
     std::shared_ptr<dsp::stream<complex_t>> SplitterBlock::get_output(std::string id)
     {
+        std::lock_guard<std::mutex> lock(state_mutex);
         if (outputs.count(id) > 0)
             return outputs[id].output_stream;
         else
@@ -55,12 +56,11 @@ namespace dsp
     // VFO
     void SplitterBlock::add_vfo(std::string id, double samplerate, double freq)
     {
-        state_mutex.lock();
+        std::lock_guard<std::mutex> lock(state_mutex);
         if (vfo_outputs.count(id) == 0)
             vfo_outputs.insert({id,
                                 {std::make_shared<dsp::stream<complex_t>>(),
                                  false, (float)freq, complex_t(cos(hz_to_rad(freq, samplerate)), sin(hz_to_rad(freq, samplerate)))}});
-        state_mutex.unlock();
     }
 
     void SplitterBlock::del_vfo(std::string id)
@@ -73,6 +73,7 @@ namespace dsp
 
     std::shared_ptr<dsp::stream<complex_t>> SplitterBlock::get_vfo_output(std::string id)
     {
+        std::lock_guard<std::mutex> lock(state_mutex);
         if (vfo_outputs.count(id) > 0)
             return vfo_outputs[id].output_stream;
         else

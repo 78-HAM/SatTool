@@ -35,10 +35,12 @@ namespace dscovr
             time_t lastTime = 0;
             uint8_t cadu[1264];
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1264);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_tm::VCDU vcdu = ccsds::ccsds_tm::parseVCDU(cadu);

@@ -3,6 +3,7 @@
 #include "common/dsp/buffer.h"
 #include <thread>
 #include <memory>
+#include <atomic>
 #include "complex.h"
 #include "logger.h"
 #include "core/exception.h"
@@ -19,7 +20,7 @@ namespace dsp
     {
     protected:
         std::thread d_thread;
-        bool should_run = false;
+        std::atomic<bool> should_run{false};
         virtual void work() = 0;
         bool d_got_input;
         void run()

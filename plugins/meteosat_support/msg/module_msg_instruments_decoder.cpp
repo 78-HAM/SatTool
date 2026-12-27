@@ -36,11 +36,15 @@ namespace meteosat
             std::filesystem::create_directory(seviri_directory);
         seviri_reader->d_directory = seviri_directory;
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)cadu, 1279);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)cadu, 1279);
 

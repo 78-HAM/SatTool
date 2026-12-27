@@ -2,6 +2,7 @@
 
 #include <fstream>
 #include <filesystem>
+#include <algorithm>
 #include "common/dsp/buffer.h"
 #include "common/utils.h"
 #include "common/dsp/complex.h"
@@ -57,6 +58,8 @@ namespace dsp
         {
             if (buffer_s8 != nullptr)
                 volk_free(buffer_s8);
+            if (buffer_u8 != nullptr)
+                volk_free(buffer_u8);
             if (buffer_s16 != nullptr)
                 volk_free(buffer_s16);
             if (buffer_s32 != nullptr)
@@ -66,7 +69,9 @@ namespace dsp
         // Set the file you want to work on
         inline void set_file(std::string file_path, BasebandType format)
         {
-            main_mtx.lock();
+            std::lock_guard<std::mutex> lock(main_mtx);
+            is_wav = false;
+            is_rf64 = false;
             if (std::filesystem::is_fifo(file_path))
             {
                 filesize = 1;
@@ -77,8 +82,8 @@ namespace dsp
                 filesize = getFilesize(file_path);
                 progress = 0;
 
-                is_wav |= wav::isValidWav(wav::parseHeaderFromFileWav(file_path));
-                is_rf64 |= wav::isValidRF64(wav::parseHeaderFromFileWav(file_path));
+                is_wav = wav::isValidWav(wav::parseHeaderFromFileWav(file_path));
+                is_rf64 = wav::isValidRF64(wav::parseHeaderFromFileWav(file_path));
             }
 
             if (this->format != format)
@@ -105,10 +110,10 @@ namespace dsp
                     buffer_s32 = nullptr;
                 }
 #ifdef BUILD_ZIQ2
-                else if (this->format == ZIQ2 && buffer_s8 != nullptr)
+                else if (this->format == ZIQ2 && buffer_u8 != nullptr)
                 {
-                    volk_free(buffer_s8);
-                    buffer_s8 = nullptr;
+                    volk_free(buffer_u8);
+                    buffer_u8 = nullptr;
                 }
 #endif
 
@@ -123,7 +128,7 @@ namespace dsp
                     buffer_s32 = create_volk_buffer<int32_t>(STREAM_BUFFER_SIZE * 2);
 #ifdef BUILD_ZIQ2
                 else if (format == ZIQ2)
-                    buffer_s8 = create_volk_buffer<int8_t>(STREAM_BUFFER_SIZE * 2);
+                    buffer_u8 = create_volk_buffer<uint8_t>(STREAM_BUFFER_SIZE * 4 + sizeof(ziq2::ziq2_iq_pkt_hdr_t) + sizeof(ziq2::ziq2_pkt_hdr_t) + 4);
 #endif
                 this->format = format;
             }
@@ -145,12 +150,15 @@ namespace dsp
             else if (is_rf64)
                 input_file.seekg(sizeof(wav::RF64Header));
 
-            main_mtx.unlock();
         }
 
         inline int read_samples(complex_t *output_buffer, int buffer_size)
         {
-            main_mtx.lock();
+            std::lock_guard<std::mutex> lock(main_mtx);
+            if (buffer_size <= 0)
+                return 0;
+
+            int samples_read = buffer_size;
             if (should_repeat && input_file.eof())
             {
                 input_file.clear();
@@ -164,6 +172,11 @@ namespace dsp
                     input_file.seekg(4);
                 else
 #endif
+                if (is_wav)
+                    input_file.seekg(sizeof(wav::WavHeader));
+                else if (is_rf64)
+                    input_file.seekg(sizeof(wav::RF64Header));
+                else
                     input_file.seekg(0);
             }
 
@@ -171,26 +184,33 @@ namespace dsp
             {
             case CF_32:
                 input_file.read((char *)output_buffer, buffer_size * sizeof(complex_t));
+                samples_read = static_cast<int>(input_file.gcount() / sizeof(complex_t));
+                if (samples_read < buffer_size)
+                    std::fill(output_buffer + samples_read, output_buffer + buffer_size, complex_t(0, 0));
                 break;
 
             case CS_32:
                 input_file.read((char*)buffer_s32, buffer_size * sizeof(int32_t) * 2);
-                volk_32i_s32f_convert_32f_u((float *)output_buffer, (const int32_t*)buffer_s32, 2147483647, buffer_size * 2);
+                samples_read = static_cast<int>(input_file.gcount() / (sizeof(int32_t) * 2));
+                volk_32i_s32f_convert_32f_u((float *)output_buffer, (const int32_t*)buffer_s32, 2147483647, samples_read * 2);
                 break;
 
             case WAV_16: case CS_16:
                 input_file.read((char*)buffer_s16, buffer_size * sizeof(int16_t) * 2);
-                volk_16i_s32f_convert_32f_u((float *)output_buffer, (const int16_t*)buffer_s16, 32767, buffer_size * 2);
+                samples_read = static_cast<int>(input_file.gcount() / (sizeof(int16_t) * 2));
+                volk_16i_s32f_convert_32f_u((float *)output_buffer, (const int16_t*)buffer_s16, 32767, samples_read * 2);
                 break;
 
             case CS_8:
                 input_file.read((char *)buffer_s8, buffer_size * sizeof(int8_t) * 2);
-                volk_8i_s32f_convert_32f_u((float *)output_buffer, (const int8_t *)buffer_s8, 127, buffer_size * 2);
+                samples_read = static_cast<int>(input_file.gcount() / (sizeof(int8_t) * 2));
+                volk_8i_s32f_convert_32f_u((float *)output_buffer, (const int8_t *)buffer_s8, 127, samples_read * 2);
                 break;
 
             case CU_8:
                 input_file.read((char *)buffer_u8, buffer_size * sizeof(uint8_t) * 2);
-                for (int i = 0; i < buffer_size; i++)
+                samples_read = static_cast<int>(input_file.gcount() / (sizeof(uint8_t) * 2));
+                for (int i = 0; i < samples_read; i++)
                 {
                     float imag = (buffer_u8[i * 2 + 1] - 127) * (1.0 / 127.0);
                     float real = (buffer_u8[i * 2 + 0] - 127) * (1.0 / 127.0);
@@ -207,18 +227,41 @@ namespace dsp
             case ZIQ2:
             {
                 input_file.read((char *)buffer_u8, 4 + sizeof(ziq2::ziq2_pkt_hdr_t));
+                if (input_file.gcount() != static_cast<std::streamsize>(4 + sizeof(ziq2::ziq2_pkt_hdr_t)))
+                {
+                    samples_read = 0;
+                    break;
+                }
                 ziq2::ziq2_pkt_hdr_t *mdr = (ziq2::ziq2_pkt_hdr_t *)&buffer_u8[4];
+                if (mdr->pkt_size > STREAM_BUFFER_SIZE * 4 + sizeof(ziq2::ziq2_iq_pkt_hdr_t))
+                {
+                    input_file.seekg(mdr->pkt_size, std::ios::cur);
+                    samples_read = 0;
+                    break;
+                }
                 input_file.read((char *)&buffer_u8[4 + sizeof(ziq2::ziq2_pkt_hdr_t)], mdr->pkt_size);
+                if (input_file.gcount() != static_cast<std::streamsize>(mdr->pkt_size))
+                {
+                    samples_read = 0;
+                    break;
+                }
 
-                if (mdr->pkt_type == ziq2::ZIQ2_PKT_IQ)
-                    ziq2::ziq2_read_iq_pkt(&buffer_u8[4], output_buffer, &buffer_size);
-                else
-                    buffer_size = 0;
+                samples_read = 0;
+                if (mdr->pkt_type == ziq2::ZIQ2_PKT_IQ && mdr->pkt_size >= sizeof(ziq2::ziq2_iq_pkt_hdr_t))
+                {
+                    const uint8_t bit_depth = buffer_u8[4 + sizeof(ziq2::ziq2_pkt_hdr_t)];
+                    const size_t sample_data_size = mdr->pkt_size - sizeof(ziq2::ziq2_iq_pkt_hdr_t);
+                    if ((bit_depth == 8 || bit_depth == 16) &&
+                        sample_data_size % (bit_depth / 4) == 0 &&
+                        sample_data_size / (bit_depth / 4) <= static_cast<size_t>(buffer_size))
+                        ziq2::ziq2_read_iq_pkt(&buffer_u8[4], output_buffer, &samples_read);
+                }
             }
             break;
 #endif
 
             default:
+                samples_read = 0;
                 break;
             }
 
@@ -226,11 +269,10 @@ namespace dsp
             //     for (int i = 0; i < buffer_size; i++)
             //         output_buffer[i] = complex_t(output_buffer[i].imag, output_buffer[i].real);
 
-            progress = input_file.tellg();
+            std::streampos position = input_file.tellg();
+            progress = position < 0 ? filesize : static_cast<uint64_t>(position);
 
-            main_mtx.unlock();
-
-            return buffer_size;
+            return samples_read;
         }
 
         inline void set_progress(uint64_t progress)

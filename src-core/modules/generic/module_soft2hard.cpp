@@ -36,8 +36,11 @@ namespace generic
         if (input_data_type == DATA_FILE)
             data_in = std::ifstream(d_input_file, std::ios::binary);
 
-        data_out = std::ofstream(d_output_file_hint + ".frm", std::ios::binary);
-        d_output_files.push_back(d_output_file_hint + ".frm");
+        if (output_data_type == DATA_FILE)
+        {
+            data_out = std::ofstream(d_output_file_hint + ".frm", std::ios::binary);
+            d_output_files.push_back(d_output_file_hint + ".frm");
+        }
 
         std::string directory = d_output_file_hint.substr(0, d_output_file_hint.rfind('/')) + "/";
 
@@ -55,12 +58,19 @@ namespace generic
         while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
         {
             // Read buffer
+            int input_count = 0;
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)input_buffer, 256);
+                input_count = static_cast<int>(data_in.gcount());
+            }
             else
-                input_fifo->read((uint8_t *)input_buffer, 256);
+                input_count = input_fifo->read((uint8_t *)input_buffer, 256);
 
-            for (int i = 0; i < 256; i++)
+            if (input_count <= 0)
+                break;
+
+            for (int i = 0; i < input_count; i++)
             {
                 // Slice
                 uint8_t bit = input_buffer[i] > 0;
@@ -97,8 +107,18 @@ namespace generic
             }
         }
 
+        if (bytes_in_buf > 0)
+        {
+            if (output_data_type == DATA_FILE)
+                data_out.write((char *)byte_buffer, bytes_in_buf);
+            else
+                output_fifo->write(byte_buffer, bytes_in_buf);
+        }
+
         if (input_data_type == DATA_FILE)
             data_in.close();
+        if (output_data_type == DATA_FILE)
+            data_out.close();
     }
 
     void Soft2HardModule::drawUI(bool window)

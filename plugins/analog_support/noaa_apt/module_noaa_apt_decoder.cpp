@@ -169,10 +169,14 @@ namespace noaa_apt
             const int buffer_size = 1024;
             int16_t *s16_buf = new int16_t[buffer_size];
             time_t lastTime = 0;
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)s16_buf, buffer_size * sizeof(int16_t));
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)s16_buf, buffer_size * sizeof(int16_t));
 
@@ -222,7 +226,7 @@ namespace noaa_apt
         int image_i = 0;
         int last_line_cnt = 0;
         std::vector<uint16_t> imagebuf;
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             int nsamp = ctm->output_stream->read();
 

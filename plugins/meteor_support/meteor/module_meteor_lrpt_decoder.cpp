@@ -151,22 +151,27 @@ namespace meteor
                     [this](int8_t *buf, size_t len) -> int
                 { return !(!input_fifo->read((uint8_t *)buf, len)); };
 
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read a buffer
                 if (interleaved)
                 {
-                    deint1->read_samples([&file_reader](int8_t *buf, size_t len) -> int
-                                         { return (bool)file_reader.read1(buf, len); },
-                                         buffer, 8192);
-                    deint2->read_samples([&file_reader](int8_t *buf, size_t len) -> int
-                                         { return (bool)file_reader.read2(buf, len); },
-                                         buffer2, 8192);
+                    if (deint1->read_samples([&file_reader](int8_t *buf, size_t len) -> int
+                                            { return file_reader.read1(buf, len) != 0; },
+                                            buffer, BUFFER_SIZE) != 0 ||
+                        deint2->read_samples([&file_reader](int8_t *buf, size_t len) -> int
+                                            { return file_reader.read2(buf, len) != 0; },
+                                            buffer2, BUFFER_SIZE) != 0)
+                        break;
                 }
                 else
                 {
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)buffer, BUFFER_SIZE);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)buffer, BUFFER_SIZE);
                 }
@@ -263,11 +268,15 @@ namespace meteor
             // Vectors are inverted
             diff::NRZMDiff diff;
 
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read a buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)buffer, ENCODED_FRAME_SIZE);
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)buffer, ENCODED_FRAME_SIZE);
 
@@ -280,7 +289,11 @@ namespace meteor
                     std::memmove(buffer, &buffer[pos], ENCODED_FRAME_SIZE - pos);
 
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)&buffer[ENCODED_FRAME_SIZE - pos], pos);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)&buffer[ENCODED_FRAME_SIZE - pos], pos);
                 }

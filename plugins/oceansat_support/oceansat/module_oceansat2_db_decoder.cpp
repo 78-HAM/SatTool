@@ -94,11 +94,15 @@ namespace oceansat
         // the OCM instrument is still alive on OceanSat-2
         // So I guess this is fine enough?
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)buffer, BUFFER_SIZE);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)buffer, BUFFER_SIZE);
 

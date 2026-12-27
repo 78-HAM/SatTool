@@ -8,6 +8,7 @@ namespace deframing
                                                                              CADU_ASM_INV(sync ^ 0xFFFFFFFF),
                                                                              CADU_SIZE(cadu_size)
     {
+        CADU_PADDING = (8 - CADU_SIZE % 8) % 8;
         frame_buffer = new uint8_t[CADU_SIZE + CADU_PADDING];
     }
 
@@ -110,6 +111,8 @@ namespace deframing
     {
         frame_buffer[bit_of_frame / 8] = frame_buffer[bit_of_frame / 8] << 1 | b;
         bit_of_frame++;
+        if (bit_of_frame == CADU_SIZE && CADU_PADDING != 0)
+            frame_buffer[CADU_SIZE / 8] <<= CADU_PADDING;
     }
 
     void BPSK_CCSDS_Deframer::reset_frame()

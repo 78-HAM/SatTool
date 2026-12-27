@@ -56,11 +56,15 @@ namespace ax25
         uint8_t bits_buf[256];
 
         time_t lastTime = 0;
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)input_buffer, 256);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)input_buffer, 256);
 
@@ -73,30 +77,33 @@ namespace ax25
                 nrzi_decoder.decode_bits(bits_buf, 256);
 
             // Optional G3RUH
-            for (int i = 0; i < 256; i++)
-                bits_buf[i] = g3rhu_descramble.next_bit_descramble(bits_buf[i]);
+            if (d_g3ruh)
+                for (int i = 0; i < 256; i++)
+                    bits_buf[i] = g3rhu_descramble.next_bit_descramble(bits_buf[i]);
 
             // Deframe
             auto frames = hdlc_deframer.work(bits_buf, 256);
 
             for (auto frm : frames)
             {
-                std::string source_callsign;
-                for (int i = 0; i < 6; i++)
-                    source_callsign += frm[i] >> 1;
+                if (frm.size() >= 16)
+                {
+                    std::string destination_callsign;
+                    for (int i = 0; i < 6; i++)
+                        destination_callsign += frm[i] >> 1;
 
-                std::string destination_callsign;
-                for (int i = 7; i < 7 + 6; i++)
-                    destination_callsign += frm[i] >> 1;
+                    std::string source_callsign;
+                    for (int i = 7; i < 13; i++)
+                        source_callsign += frm[i] >> 1;
 
-                int source_ssid = frm[6] >> 1;
-                int target_ssid = frm[7 + 6] >> 1;
+                    int destination_ssid = (frm[6] >> 1) & 0x0F;
+                    int source_ssid = (frm[13] >> 1) & 0x0F;
+                    int ctrl = frm[14];
+                    int pid = frm[15];
 
-                int ctrl = frm[14];
-                int pid = frm[15];
-
-                logger->trace("AX.25 Frame - SRC : " + source_callsign + ",%d DST : " + destination_callsign + ",%d CTRL : %d PID : %d",
-                              source_ssid, target_ssid, ctrl, pid);
+                    logger->trace("AX.25 Frame - DST : " + destination_callsign + ",%d SRC : " + source_callsign + ",%d CTRL : %d PID : %d",
+                                  destination_ssid, source_ssid, ctrl, pid);
+                }
 
                 // Add a custom header to ease up forwarding to the next stuff
                 uint16_t pkt_sz = frm.size();

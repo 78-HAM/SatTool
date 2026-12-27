@@ -4,6 +4,7 @@
 #include <thread>
 #include <fstream>
 #include <atomic>
+#include <vector>
 #include "common/dsp/utils/agc.h"
 #include "common/dsp/io/file_source.h"
 #include "common/dsp/path/splitter.h"
@@ -73,6 +74,9 @@ namespace demod
 
         M2M4SNREstimator snr_estimator;
         float snr, peak_snr;
+        std::vector<complex_t> snr_pair_buffer;
+        float pending_snr_sample = 0;
+        bool has_pending_snr_sample = false;
 
         bool show_freq = false;
         float display_freq = 0;
@@ -96,6 +100,9 @@ namespace demod
                 return 127;
             return x;
         }
+
+        void updateSNR(complex_t *samples, int count);
+        void updateSNRFromReal(float *samples, int count);
 
         // Stopping, etc
         bool demod_should_stop = false;

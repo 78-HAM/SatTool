@@ -1,11 +1,13 @@
 #include "quadrature_demod.h"
 #include <volk/volk.h>
 #include "common/dsp/utils/fast_trig.h"
+#include "core/exception.h"
 
 namespace dsp
 {
-    QuadratureDemodBlock::QuadratureDemodBlock(std::shared_ptr<dsp::stream<complex_t>> input, float gain) : Block(input), gain(1.0 / gain)
+    QuadratureDemodBlock::QuadratureDemodBlock(std::shared_ptr<dsp::stream<complex_t>> input, float gain) : Block(input), gain(0)
     {
+        set_gain(gain);
         // buffer = create_volk_buffer<complex_t>(STREAM_BUFFER_SIZE);
         // buffer_out = create_volk_buffer<complex_t>(STREAM_BUFFER_SIZE);
     }
@@ -18,6 +20,8 @@ namespace dsp
 
     void QuadratureDemodBlock::set_gain(float gain)
     {
+        if (gain == 0)
+            throw satdump_exception("Quadrature demod gain must be non-zero");
         this->gain = 1.0 / gain;
     }
 

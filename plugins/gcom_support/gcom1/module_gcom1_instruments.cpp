@@ -32,10 +32,12 @@ namespace gcom1
             // Demuxers
             ccsds::ccsds_aos::Demuxer demuxer_vcid17(1092, false);
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1264);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_aos::VCDU vcdu = ccsds::ccsds_aos::parseVCDU(cadu);

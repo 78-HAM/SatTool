@@ -58,11 +58,15 @@ namespace spino
         codings::crc::GenericCRC crc_ccitt(16, 0x1021, 0x0000, 0x0000, false, false);
 
         time_t lastTime = 0;
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)input_buffer, BUFFER_SIZE);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)input_buffer, BUFFER_SIZE);
 

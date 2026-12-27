@@ -72,11 +72,7 @@ namespace dvb
             constellation.pushComplex(buf, size);
 
             // Estimate SNR
-            snr_estimator.update(buf, size);
-            snr = snr_estimator.snr();
-
-            if (snr > peak_snr)
-                peak_snr = snr;
+            updateSNR(buf, size);
 
             // Update freq
             display_freq = dsp::rad_to_hz(pll->getFreq(), final_samplerate);

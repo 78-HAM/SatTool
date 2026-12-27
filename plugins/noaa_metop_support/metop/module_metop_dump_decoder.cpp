@@ -62,11 +62,15 @@ namespace metop
         phase_t phase;
         bool swap;
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)buffer, ENCODED_FRAME_SIZE);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)buffer, ENCODED_FRAME_SIZE);
 
@@ -79,7 +83,11 @@ namespace metop
                 std::memmove(buffer, &buffer[pos], pos);
 
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)&buffer[ENCODED_FRAME_SIZE - pos], pos);
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)&buffer[ENCODED_FRAME_SIZE - pos], pos);
             }

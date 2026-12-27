@@ -1,4 +1,6 @@
 #include "cli_utils.h"
+#include <cmath>
+#include <limits>
 
 nlohmann::json parse_common_flags(int argc, char *argv[], std::map<std::string, std::optional<std::type_index>> strong_types)
 {
@@ -12,7 +14,7 @@ nlohmann::json parse_common_flags(int argc, char *argv[], std::map<std::string, 
             {
                 std::string flag = argv[i];
 
-                if (flag[0] == '-' && flag[1] == '-') // Detect a flag
+                if (flag.size() >= 2 && flag[0] == '-' && flag[1] == '-') // Detect a flag
                 {
                     flag = flag.substr(2, flag.length()); // Remove the "--"
 
@@ -25,7 +27,7 @@ nlohmann::json parse_common_flags(int argc, char *argv[], std::map<std::string, 
                     std::string value = argv[i + 1]; // Get value
 
                     // Check if the next value is a flag as well. If so, treat as a switch and set it to true
-                    if (value[0] == '-' && value[1] == '-')
+                    if (value.size() >= 2 && value[0] == '-' && value[1] == '-')
                     {
                         parameters[flag] = true;
                         continue;
@@ -51,26 +53,20 @@ nlohmann::json parse_common_flags(int argc, char *argv[], std::map<std::string, 
 
                     try // Attempt to parse it as a number
                     {
-                        for (char &c : std::string(argv[i + 1]))
-                            if (c < '0' || '9' < c)
-                                if (c != '.' && c != 'e')
-                                    if (c != '-')
-                                        throw std::runtime_error("");
+                        if (value.find_first_not_of("0123456789.eE+-") != std::string::npos)
+                            throw std::runtime_error("invalid number");
+                        size_t parsed_length = 0;
+                        double val = std::stod(value, &parsed_length);
+                        if (parsed_length != value.size() || !std::isfinite(val))
+                            throw std::runtime_error("invalid number");
+                        double integral;
+                        double fractional = std::modf(val, &integral);
 
-                        int points_cnt = 0;
-                        for (char &c : std::string(argv[i + 1]))
-                            if (c == '.')
-                                points_cnt++;
-                        if (points_cnt > 1)
-                            throw std::runtime_error(""); // Numbers should not have more than one dot! If it does, probably an IP address
-
-                        double val = std::stod(argv[i + 1]);
-                        double integral, fractional = modf(val, &integral); // Split to fractional & integral parts
-
-                        if (fractional != 0) // If this is not an integer, put it as a double
+                        constexpr double integer_limit = static_cast<double>(std::numeric_limits<long long>::max()) + 1.0;
+                        if (fractional != 0 || integral < -integer_limit || integral >= integer_limit)
                             parameters[flag] = val;
-                        else // Otherwse, cast to an integer
-                            parameters[flag] = (long long)integral;
+                        else
+                            parameters[flag] = static_cast<long long>(integral);
                     }
                     catch (std::exception &) // If it fails, parse to a string
                     {

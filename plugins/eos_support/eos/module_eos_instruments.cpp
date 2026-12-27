@@ -61,10 +61,12 @@ namespace eos
             ccsds::ccsds_aos::Demuxer demuxer_vcid35;
             ccsds::ccsds_aos::Demuxer demuxer_vcid42;
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1024);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_aos::VCDU vcdu = ccsds::ccsds_aos::parseVCDU(cadu);

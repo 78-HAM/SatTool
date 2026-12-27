@@ -74,9 +74,16 @@ namespace network
             {
                 // Read a buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)buffer, pkt_size);
+                    if (data_in.gcount() != pkt_size)
+                        break;
+                }
                 else
-                    input_fifo->read((uint8_t *)buffer, pkt_size);
+                {
+                    if (input_fifo->read((uint8_t *)buffer, pkt_size) <= 0)
+                        break;
+                }
 
                 nng_send(sock, buffer, pkt_size, NNG_FLAG_NONBLOCK);
 
@@ -94,9 +101,16 @@ namespace network
             {
                 // Read a buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)buffer, pkt_size);
+                    if (data_in.gcount() != pkt_size)
+                        break;
+                }
                 else
-                    input_fifo->read((uint8_t *)buffer, pkt_size);
+                {
+                    if (input_fifo->read((uint8_t *)buffer, pkt_size) <= 0)
+                        break;
+                }
 
                 udp_send.send(buffer, pkt_size);
 

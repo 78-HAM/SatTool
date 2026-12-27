@@ -49,7 +49,7 @@ namespace satdump
 
     void RecorderApplication::add_vfo_reco(std::string id, std::string name, double freq, dsp::BasebandType type, int decimation)
     {
-        vfos_mtx.lock();
+        std::lock_guard<std::mutex> lock(vfos_mtx);
 
         try
         {
@@ -65,11 +65,15 @@ namespace satdump
             wipInfo.file_sink = std::make_shared<dsp::FileSinkBlock>(decimation > 1 ? wipInfo.decim_ptr->output_stream : splitter->get_vfo_output(id));
             wipInfo.file_sink->set_output_sample_type(type);
 
+            if (wipInfo.file_sink->start_recording(config::main_cfg["satdump_directories"]["recording_path"]["value"].get<std::string>() + "/" + prepareBasebandFileName(getTime(), get_samplerate() / decimation, freq), get_samplerate() / decimation).empty())
+            {
+                splitter->del_vfo(id);
+                return;
+            }
+
             if (decimation > 1)
                 wipInfo.decim_ptr->start();
             wipInfo.file_sink->start();
-
-            wipInfo.file_sink->start_recording(config::main_cfg["satdump_directories"]["recording_path"]["value"].get<std::string>() + "/" + prepareBasebandFileName(getTime(), get_samplerate() / decimation, freq), get_samplerate() / decimation);
 
             splitter->set_vfo_enabled(id, true);
 
@@ -82,8 +86,6 @@ namespace satdump
         {
             logger->error("Error adding VFO : %s", e.what());
         }
-
-        vfos_mtx.unlock();
     }
 
     void RecorderApplication::del_vfo(std::string id)

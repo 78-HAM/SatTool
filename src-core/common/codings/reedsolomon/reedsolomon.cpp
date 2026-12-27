@@ -101,7 +101,9 @@ namespace reedsolomon
             }
         }
 
-        std::memcpy(data, odata, fill_bytes == -1 ? d_coded_bits : (d_coded_bits - fill_bytes));
+        // The library returns the message portion, including shortened zero
+        // symbols. Keep the parity bytes already present after that message.
+        std::memcpy(data, odata, d_coded_bits);
 
         if (ccsds)
         {
@@ -109,8 +111,8 @@ namespace reedsolomon
                 data[i] = ToDualBasis[data[i]];
         }
 
-        if (fill_bytes != -1)                                       // Repuncture
-            memmove(&data[0], &data[fill_bytes], 255 - fill_bytes); // Move back parity
+        if (fill_bytes != -1) // Repuncture
+            memmove(&data[0], &data[fill_bytes], 255 - fill_bytes);
 
         return err;
     }
@@ -144,13 +146,15 @@ namespace reedsolomon
 
     void ReedSolomon::deinterleave(uint8_t *data, uint8_t *output, uint8_t pos, uint8_t i)
     {
-        for (int ii = 0; ii < 255 - fill_bytes; ii++)
+        const int codeword_size = fill_bytes == -1 ? 255 : 255 - fill_bytes;
+        for (int ii = 0; ii < codeword_size; ii++)
             output[ii] = data[ii * i + pos];
     }
 
     void ReedSolomon::interleave(uint8_t *data, uint8_t *output, uint8_t pos, uint8_t i)
     {
-        for (int ii = 0; ii < 255 - fill_bytes; ii++)
+        const int codeword_size = fill_bytes == -1 ? 255 : 255 - fill_bytes;
+        for (int ii = 0; ii < codeword_size; ii++)
             output[ii * i + pos] = data[ii];
     }
 };

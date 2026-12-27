@@ -79,11 +79,15 @@ namespace cluster
             dsp::WavWriter wave_writer_Ey(out_antenna_Ey);
             wave_writer_Ey.write_header(27443, 1);
 
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)&cadu, 1279);
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)&cadu, 1279);
 

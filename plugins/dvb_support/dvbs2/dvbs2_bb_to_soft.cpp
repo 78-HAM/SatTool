@@ -8,6 +8,7 @@ namespace dvbs2
         : Block(input)
     {
         soft_slots_buffer = new int8_t[64800];
+        constellation_samples.init(1000000);
     }
 
     S2BBToSoft::~S2BBToSoft()
@@ -50,16 +51,20 @@ namespace dvbs2
         detect_shortframes = best_header & 2;
         detect_pilots = best_header & 1;
 
-        int pilots_offset = 0;
+        constellation_samples.write(input_stream->readBuf, nsamples);
 
         // Derandomize and decode slots
         descrambler.reset();
-        for (int i = 0; i < frame_slot_count * 90; i++)
+        const int pilot_count = pilots ? s2_pilot_count(frame_slot_count) : 0;
+        const int payload_size = frame_slot_count * 90 + pilot_count * 36;
+        int data_index = 0;
+        for (int i = 0; i < payload_size; i++)
         {
-            if (i % 1476 == 0 && i != 0 && pilots)
-                pilots_offset += 36;
+            if (pilots && i >= 16 * 90 && (i - 16 * 90) % 1476 < 36)
+                continue;
 
-            constellation->demod_soft_lut(descrambler.descramble(input_stream->readBuf[90 + i]), &soft_slots_buffer[(i - pilots_offset) * constellation->getBitsCnt()]);
+            constellation->demod_soft_lut(descrambler.descramble(input_stream->readBuf[90 + i]), &soft_slots_buffer[data_index * constellation->getBitsCnt()]);
+            data_index++;
         }
 
         // Deinterleave

@@ -12,6 +12,7 @@
 #include "stx_deframer.h"
 #include "common/dsp/utils/snr_estimator.h"
 #include <functional>
+#include <vector>
 
 namespace orbcomm
 {
@@ -25,6 +26,9 @@ namespace orbcomm
         private:
             STXDeframer stx_deframer;
             M2M4SNREstimator snr_estimator;
+            std::vector<complex_t> snr_samples;
+            float pending_snr_sample = 0;
+            bool has_pending_snr_sample = false;
             uint8_t *bits_buf;
             uint8_t *frames;
 
@@ -48,8 +52,36 @@ namespace orbcomm
                 }
 
                 // Estimate SNR
-                snr_estimator.update((complex_t *)input_stream->readBuf, dat_size / 2);
-                snr = snr_estimator.snr();
+                int sample_index = 0;
+                int complex_count = 0;
+                if (has_pending_snr_sample)
+                {
+                    snr_samples.resize(1 + dat_size / 2);
+                    snr_samples[complex_count++] = complex_t(pending_snr_sample, input_stream->readBuf[sample_index++]);
+                    has_pending_snr_sample = false;
+                }
+                else
+                {
+                    snr_samples.resize((dat_size + 1) / 2);
+                }
+
+                while (sample_index + 1 < dat_size)
+                {
+                    snr_samples[complex_count++] = complex_t(input_stream->readBuf[sample_index], input_stream->readBuf[sample_index + 1]);
+                    sample_index += 2;
+                }
+
+                if (sample_index < dat_size)
+                {
+                    pending_snr_sample = input_stream->readBuf[sample_index];
+                    has_pending_snr_sample = true;
+                }
+
+                if (complex_count > 0)
+                {
+                    snr_estimator.update(snr_samples.data(), complex_count);
+                    snr = snr_estimator.snr();
+                }
 
                 // Def Status
                 deframer_state = stx_deframer.getState();

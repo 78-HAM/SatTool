@@ -63,6 +63,8 @@ namespace stereo
 
                     if (b.hdr.block_type == 0) // Image
                     {
+                        if (b.hdr.block_length == 0 || b.hdr.block_length > b.payload.size())
+                            continue;
                         auto img = decompress_icer_tool(&b.payload[0], b.hdr.block_length, 256);
 
                         for (size_t i = 0; i < img.size(); i++)
@@ -110,6 +112,8 @@ namespace stereo
 
                     if (b.hdr.block_type == 0) // Image
                     {
+                        if (b.hdr.block_length == 0 || b.hdr.block_length > b.payload.size())
+                            continue;
                         auto img = decompress_icer_tool(&b.payload[0], b.hdr.block_length, 256);
 
                         for (size_t i = 0; i < img.size(); i++)
@@ -155,6 +159,8 @@ namespace stereo
 
                     if (b.hdr.block_type == 0) // Image
                     {
+                        if (b.hdr.block_length == 0 || b.hdr.block_length > b.payload.size())
+                            continue;
                         auto img = decompress_rice_tool(&b.payload[0], b.hdr.block_length, 256);
 
                         std::vector<double> text_color = {1, 1, 1, 1};
@@ -198,6 +204,8 @@ namespace stereo
 
                     if (b.hdr.block_type == 0) // Image
                     {
+                        if (b.hdr.block_length == 0 || b.hdr.block_length > b.payload.size())
+                            continue;
                         auto img = decompress_icer_tool(&b.payload[0], b.hdr.block_length, 512);
 
                         for (size_t i = 0; i < img.size(); i++)
@@ -267,8 +275,16 @@ namespace stereo
                 std::ifstream data_in("./stereo_secchi_out.tmp", std::ios::binary);
                 uint16_t *buffer = new uint16_t[size * size];
                 data_in.read((char *)buffer, sizeof(uint16_t) * size * size);
+                if (data_in.gcount() != static_cast<std::streamsize>(sizeof(uint16_t) * size * size))
+                {
+                    delete[] buffer;
+                    data_in.close();
+                    std::filesystem::remove("./stereo_secchi_out.tmp");
+                    return image::Image();
+                }
                 image::Image img(buffer, 16, size, size, 1);
                 delete[] buffer;
+                data_in.close();
 
                 if (std::filesystem::exists("./stereo_secchi_out.tmp"))
                     std::filesystem::remove("./stereo_secchi_out.tmp");

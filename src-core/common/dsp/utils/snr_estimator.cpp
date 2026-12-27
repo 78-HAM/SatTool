@@ -1,5 +1,6 @@
 #include "snr_estimator.h"
 #include <algorithm>
+#include <cmath>
 
 M2M4SNREstimator::M2M4SNREstimator(float alpha)
 {
@@ -15,35 +16,48 @@ M2M4SNREstimator::M2M4SNREstimator(float alpha)
 
 void M2M4SNREstimator::update(complex_t *input, int size)
 {
+    if (size <= 0)
+        return;
+
     for (int i = 0; i < size; i++)
     {
         float y1 = abs((std::complex<float>)input[i]) * abs((std::complex<float>)input[i]);
-        d_y1 = d_alpha * y1 + d_beta * d_y1;
-
         float y2 = abs((std::complex<float>)input[i]) * abs((std::complex<float>)input[i]) * abs((std::complex<float>)input[i]) * abs((std::complex<float>)input[i]);
-        d_y2 = d_alpha * y2 + d_beta * d_y2;
-    }
 
-    if (d_y1 != d_y1)
-        d_y1 = 0;
-    if (d_y2 != d_y2)
-        d_y2 = 0;
+        if (!d_initialized)
+        {
+            d_y1 = y1;
+            d_y2 = y2;
+            d_initialized = true;
+        }
+        else
+        {
+            d_y1 = d_alpha * y1 + d_beta * d_y1;
+            d_y2 = d_alpha * y2 + d_beta * d_y2;
+        }
+    }
 }
 
 float M2M4SNREstimator::snr()
 {
     float y1_2 = d_y1 * d_y1;
-    d_signal = sqrt(2 * y1_2 - d_y2);
-    d_noise = d_y1 - sqrt(2 * y1_2 - d_y2);
-    return std::max<float>(0, 10.0 * log10(d_signal / d_noise));
+    d_signal = sqrt(std::max<float>(0, 2 * y1_2 - d_y2));
+    d_noise = std::max<float>(0, d_y1 - d_signal);
+
+    if (!d_initialized || d_signal <= 0)
+        return -100.0f;
+    if (d_noise <= 0)
+        return 100.0f;
+
+    return 10.0f * log10(d_signal / d_noise);
 }
 
 float M2M4SNREstimator::signal()
 {
-    return 10.0 * log10(d_signal);
+    return d_signal > 0 ? 10.0f * log10(d_signal) : -100.0f;
 }
 
 float M2M4SNREstimator::noise()
 {
-    return 10.0 * log10(d_noise);
+    return d_noise > 0 ? 10.0f * log10(d_noise) : -100.0f;
 }

@@ -168,11 +168,15 @@ namespace fengyun_svissr
             images_queue_thread = std::thread(&SVISSRImageDecoderModule::image_saving_thread_f, this);
         }
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)frame, FRAME_SIZE);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)frame, FRAME_SIZE);
 

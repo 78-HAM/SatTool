@@ -18,12 +18,22 @@ std::shared_ptr<satdump::Plugin> loadPlugin(std::string plugin)
     if (!dynlib)
         throw satdump_exception("Error loading " + plugin + "! Error : " + std::string(dlerror()));
 
+    dlerror();
     void *create = dlsym(dynlib, "loader");
     const char *dlsym_error = dlerror();
-    if (dlsym_error != NULL)
-        logger->warn("Possible error loading symbols from plugin!");
+    if (dlsym_error != NULL || create == nullptr)
+    {
+        std::string error = dlsym_error ? dlsym_error : "unknown error";
+        dlclose(dynlib);
+        throw satdump_exception("Plugin " + plugin + " does not export a valid loader: " + error);
+    }
 
     satdump::Plugin *pluginObject = reinterpret_cast<satdump::Plugin *(*)()>(create)();
+    if (pluginObject == nullptr)
+    {
+        dlclose(dynlib);
+        throw satdump_exception("Plugin " + plugin + " returned a null plugin instance.");
+    }
     pluginObject->init();
     logger->trace("Plugin " + pluginObject->getID() + " loaded!");
 
@@ -67,7 +77,13 @@ void loadPlugins(std::map<std::string, std::shared_ptr<satdump::Plugin>> &loaded
     {
         logger->info("Loading plugins from " + plugins_path);
 
-        std::filesystem::recursive_directory_iterator pluginIterator(plugins_path);
+        std::error_code directoryError;
+        std::filesystem::recursive_directory_iterator pluginIterator(plugins_path, directoryError);
+        if (directoryError)
+        {
+            logger->warn("Could not scan plugin directory " + plugins_path + ": " + directoryError.message());
+            continue;
+        }
         std::error_code iteratorError;
         while (pluginIterator != std::filesystem::recursive_directory_iterator())
         {
@@ -102,7 +118,6 @@ void loadPlugins(std::map<std::string, std::shared_ptr<satdump::Plugin>> &loaded
             logger->debug("Loaded plugins (" + std::to_string(loaded_plugins.size()) + ") : ");
             for (std::pair<const std::string, std::shared_ptr<satdump::Plugin>> &it : loaded_plugins)
                 logger->debug(" - " + it.first);
-            break;
         }
         else
             logger->warn("No Plugins in " + plugins_path + "!");

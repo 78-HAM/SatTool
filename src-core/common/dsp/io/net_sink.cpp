@@ -1,4 +1,5 @@
 #include "net_sink.h"
+#include "core/exception.h"
 
 namespace dsp
 {
@@ -9,6 +10,8 @@ namespace dsp
             mode = MODE_UDP;
         else if (smode == "nng_pub")
             mode = MODE_NNG_PUB;
+        else
+            throw satdump_exception("Unknown network sink mode: " + smode);
 
         if (mode == MODE_UDP)
         {
@@ -39,7 +42,7 @@ namespace dsp
     void NetSinkBlock::work()
     {
         int nsamples = input_stream->read();
-        if (nsamples == 0)
+        if (nsamples <= 0)
         {
             input_stream->flush();
             return;

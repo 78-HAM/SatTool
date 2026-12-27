@@ -98,19 +98,21 @@ namespace meteor
             def::SimpleDeframer kmssbpsk_deframer3(0xab5bb394eed628, 56, 481280, 0, false);
 
             time_t lastTime = 0;
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read a buffer
-                soft_reader.readSoftSymbols(soft_buffer, BUFFER_SIZE);
+                int symbols_read = soft_reader.readSoftSymbols(soft_buffer, BUFFER_SIZE);
+                if (symbols_read == 0)
+                    break;
 
-                for (int i = 0; i < BUFFER_SIZE; i++)
+                for (int i = 0; i < symbols_read; i++)
                     bit_buffer[i] = soft_buffer[i] > 0;
 
-                nrzm.decode_bits(bit_buffer, BUFFER_SIZE);
+                nrzm.decode_bits(bit_buffer, symbols_read);
 
                 if (d_instrument_mode == DUMP_TYPE_MTVZA)
                 {
-                    int nfrm = mtvza_recdef.work(bit_buffer, BUFFER_SIZE, rfrm_buffer);
+                    int nfrm = mtvza_recdef.work(bit_buffer, symbols_read, rfrm_buffer);
 
                     int rpktpos = 0;
                     for (int i = 0; i < nfrm; i++)
@@ -144,7 +146,7 @@ namespace meteor
                 }
                 else if (d_instrument_mode == DUMP_TYPE_KMSS_BPSK)
                 {
-                    int nbytes = repack.work(bit_buffer, BUFFER_SIZE, bit_buffer);
+                    int nbytes = repack.work(bit_buffer, symbols_read, bit_buffer);
                     int nfrm = kmssbpsk_def.work(bit_buffer, nbytes, rfrm_buffer);
 
                     int rpktpos = 0;

@@ -279,7 +279,7 @@ namespace inmarsat
             }
 
             time_t lastTime = 0;
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 if (is_c_channel)
                 {
@@ -287,7 +287,11 @@ namespace inmarsat
                     {
                         // Read a buffer
                         if (input_data_type == DATA_FILE)
+                        {
                             data_in.read((char *)buffer, SIGNAL_UNIT_SIZE_BYTES);
+                            if (!data_in)
+                                break;
+                        }
                         else
                             input_fifo->read((uint8_t *)buffer, SIGNAL_UNIT_SIZE_BYTES);
 
@@ -296,7 +300,11 @@ namespace inmarsat
 
                     // Read a buffer
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)voice_data, 300);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)voice_data, 300);
 
@@ -312,7 +320,11 @@ namespace inmarsat
                 {
                     // Read a buffer
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)buffer, SIGNAL_UNIT_SIZE_BYTES);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)buffer, SIGNAL_UNIT_SIZE_BYTES);
 

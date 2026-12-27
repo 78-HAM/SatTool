@@ -303,13 +303,14 @@ namespace viterbi
 
     void CCDecoder::work(uint8_t *in, uint8_t *out, int size)
     {
-        int frm_size = size / d_k;
-        int veclen = frm_size + d_k - 1;
+        if (size <= 0)
+            return;
 
-        update_viterbi_blk((unsigned char *)(&in[0]), d_veclen);
-        d_end_state_chaining = find_endstate();
-        d_start_state_chaining = chainback_viterbi(&out[0], d_frame_size, *d_end_state, veclen - frm_size);
+        const unsigned int frame_size = static_cast<unsigned int>(size / d_rate);
+        if (frame_size == 0 || frame_size * d_rate != static_cast<unsigned int>(size))
+            return;
 
-        init_viterbi(&d_vp, *d_start_state);
+        set_frame_size(frame_size);
+        work(in, out);
     }
 }

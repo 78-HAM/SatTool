@@ -97,10 +97,12 @@ namespace umka
         int /*payload_cnt_0 = 0,*/ payload_cnt_1 = 0;
         std::vector<uint8_t> wip_payload_0, wip_payload_1;
 
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read buffer
             data_in.read((char *)&cadu, 1024);
+            if (!data_in)
+                break;
 
             uint8_t vcid = cadu[4];
             uint32_t counter = cadu[5] << 16 | cadu[6] << 8 | cadu[7];

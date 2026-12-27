@@ -188,7 +188,11 @@ namespace ccsds
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)buffer_soft, d_frame_size);
+                if (data_in.gcount() != d_frame_size)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)buffer_soft, d_frame_size);
             volk_8i_s32f_convert_32f(buffer_floats, buffer_soft, 127, d_frame_size);
@@ -198,7 +202,7 @@ namespace ccsds
             float best_cor = 0;
             bool best_swapped = false;
             float corr_value = 0;
-            for (int pos = 0; pos < d_frame_size - d_asm_size; pos++)
+            for (int pos = 0; pos <= d_frame_size - d_asm_size; pos++)
             {
                 volk_32f_x2_dot_prod_32f(&corr_value, &buffer_floats[pos], asm_softs, d_asm_size);
 
@@ -219,15 +223,19 @@ namespace ccsds
                 // logger->critical("%d %f %f", pos, corr_nwap, corr_swap);
             }
 
-            locked = best_pos == 0; // Update locking state
+            locked = best_pos == 0 && best_cor > 0; // Update locking state
             cor = best_cor;
 
             if (best_pos != 0 && best_pos < d_frame_size) // Safety
             {
-                std::memmove(buffer_soft, &buffer_soft[best_pos], best_pos);
+                std::memmove(buffer_soft, &buffer_soft[best_pos], d_frame_size - best_pos);
 
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)&buffer_soft[d_frame_size - best_pos], best_pos);
+                    if (data_in.gcount() != best_pos)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)&buffer_soft[d_frame_size - best_pos], best_pos);
             }

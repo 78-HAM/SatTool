@@ -49,10 +49,12 @@ namespace angels
             image::Image fft_image(8, 4096, 5000, 1);
             int lines = 0;
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1024);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 int vcid = cadu[5] % (int)pow(2, 6);

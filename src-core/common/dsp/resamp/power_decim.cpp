@@ -9,14 +9,18 @@ namespace dsp
         : Block<T, T>(input),
           d_decimation(decimation)
     {
+        if (d_decimation == 0)
+            throw satdump_exception("Power Decimator Plan decimation must be non-zero!");
+
         if (d_decimation > 1)
         {
-            int id = log2(d_decimation) - 1;
-
-            if (id > (int)power_decim::plans_len)
-                throw satdump_exception("Power Decimator Plan ID over 13!");
             if ((d_decimation & (d_decimation - 1)) != 0)
                 throw satdump_exception("Power Decimator Plan decimation is NOT a power of 2!");
+
+            if (d_decimation > (1u << power_decim::plans_len))
+                throw satdump_exception("Power Decimator Plan ID over 13!");
+
+            int id = log2(d_decimation) - 1;
 
             power_decim::plan plan = power_decim::plans[id];
 

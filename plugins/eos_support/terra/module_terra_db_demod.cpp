@@ -74,11 +74,7 @@ namespace terra
             constellation.pushComplexScaled(rec->output_stream->readBuf, dat_size, 0.5);
 
             // Estimate SNR
-            snr_estimator.update(rec->output_stream->readBuf, dat_size);
-            snr = snr_estimator.snr();
-
-            if (snr > peak_snr)
-                peak_snr = snr;
+            updateSNR(rec->output_stream->readBuf, dat_size);
 
             // Update freq
             display_freq = dsp::rad_to_hz(pll->getFreq(), final_samplerate);

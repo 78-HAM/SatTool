@@ -59,10 +59,12 @@ namespace cryosat
             fftImage.create(10 * 243);
             int lines = 0;
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)buffer, 1279);
+                if (data_in.gcount() != 1279)
+                    break;
 
                 int vcid = ccsds::ccsds_tm::parseVCDU(buffer).vcid;
 
@@ -83,6 +85,8 @@ namespace cryosat
 
                             if (pkt.header.apid == 19)
                             {
+                                if (pkt.payload.size() < 257)
+                                    continue;
                                 // std::cout << "LEN " << pkt.payload.size() << std::endl;
                                 data_out.write((char *)&pkt.payload.data()[14], 257 - 14);
 
@@ -92,14 +96,14 @@ namespace cryosat
 
                                 volk_32fc_s32f_x2_power_spectral_density_32f(fft_final, (lv_32fc_t *)fft_output, 1, 1, 243);
 
+                                if ((lines + 1) * 243 > (int)fftImage.size())
+                                    fftImage.resize((lines + 10000) * 243);
                                 for (int i = 0; i < 121; i++)
                                     fftImage[lines * 243 + 121 + i] = std::max<int>(0, std::min<int>(255, (fft_final[i] + 100)));
                                 for (int i = 121; i < 243; i++)
                                     fftImage[lines * 243 + i - 121] = std::max<int>(0, std::min<int>(255, (fft_final[i] + 100)));
                                 lines++;
 
-                                if (lines * 243 >= (int)fftImage.size())
-                                    fftImage.resize((lines + 10000) * 243);
 
                                 // data_out.write((char *)&pkt.header.raw, 6);
                                 // data_out.write((char *)pkt.payload.data(), 257);
@@ -118,7 +122,7 @@ namespace cryosat
                 }
             }
 
-            fftwf_free(p);
+            fftwf_destroy_plan(p);
 
             data_in.close();
 

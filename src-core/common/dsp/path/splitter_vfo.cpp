@@ -9,14 +9,13 @@ namespace dsp
 
     void VFOSplitterBlock::add_vfo(std::string id, double samplerate, double freq)
     {
-        state_mutex.lock();
+        std::lock_guard<std::mutex> lock(state_mutex);
         if (outputs.count(id) == 0)
         {
             auto o = std::make_shared<dsp::stream<complex_t>>();
-            outputs.insert({id, {o, false, std::make_shared<FreqShiftBlock>(o, samplerate, freq)}});
+            outputs.insert({id, {o, false, std::make_shared<FreqShiftBlock>(o, samplerate, freq), samplerate, freq}});
             outputs[id].freq_shiter->start();
         }
-        state_mutex.unlock();
     }
 
     void VFOSplitterBlock::del_vfo(std::string id)
@@ -32,6 +31,7 @@ namespace dsp
 
     std::shared_ptr<dsp::stream<complex_t>> VFOSplitterBlock::get_vfo_output(std::string id)
     {
+        std::lock_guard<std::mutex> lock(state_mutex);
         if (outputs.count(id) > 0)
             return outputs[id].freq_shiter->output_stream;
         else
@@ -48,13 +48,18 @@ namespace dsp
 
     void VFOSplitterBlock::reset_vfo(std::string id)
     {
-        state_mutex.lock();
+        std::lock_guard<std::mutex> lock(state_mutex);
         if (outputs.count(id) > 0)
         {
-            outputs[id].output_stream = std::make_shared<dsp::stream<complex_t>>();
-            outputs[id].enabled = false;
+            auto &vfo = outputs[id];
+            auto stream = std::make_shared<dsp::stream<complex_t>>();
+            auto shifter = std::make_shared<FreqShiftBlock>(stream, vfo.samplerate, vfo.freq);
+            shifter->start();
+            vfo.freq_shiter->stop();
+            vfo.output_stream = std::move(stream);
+            vfo.freq_shiter = std::move(shifter);
+            vfo.enabled = false;
         }
-        state_mutex.unlock();
     }
 
     void VFOSplitterBlock::set_main_enabled(bool enable)

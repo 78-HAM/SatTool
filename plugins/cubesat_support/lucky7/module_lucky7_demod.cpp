@@ -148,6 +148,7 @@ namespace lucky7
 
             // Into const
             constellation.pushFloatAndGaussian(fil->output_stream->readBuf, fil->output_stream->getDataSize());
+            updateSNRFromReal(fil->output_stream->readBuf, dat_size);
 
             for (int i = 0; i < dat_size; i++)
                 process_sample(fil->output_stream->readBuf[i]);

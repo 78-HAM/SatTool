@@ -1,4 +1,6 @@
 #include "file_sink.h"
+#include <algorithm>
+#include <cmath>
 
 namespace dsp
 {
@@ -11,6 +13,8 @@ namespace dsp
     {
         if(buffer_s8 != nullptr)
             volk_free(buffer_s8);
+        if(buffer_u8 != nullptr)
+            volk_free(buffer_u8);
         if(buffer_s16 != nullptr)
             volk_free(buffer_s16);
         if (buffer_s32 != nullptr)
@@ -29,6 +33,11 @@ namespace dsp
         {
             volk_free(buffer_s8);
             buffer_s8 = nullptr;
+        }
+        else if (d_sample_format == CU_8 && buffer_u8 != nullptr)
+        {
+            volk_free(buffer_u8);
+            buffer_u8 = nullptr;
         }
         else if ((d_sample_format == CS_16 || d_sample_format == WAV_16) && buffer_s16 != nullptr)
         {
@@ -51,13 +60,15 @@ namespace dsp
         // Alloc new buffer
         if (sample_format == CS_8)
             buffer_s8 = create_volk_buffer<int8_t>(STREAM_BUFFER_SIZE * 2);
+        else if (sample_format == CU_8)
+            buffer_u8 = create_volk_buffer<uint8_t>(STREAM_BUFFER_SIZE * 2);
         else if (sample_format == CS_16 || sample_format == WAV_16)
             buffer_s16 = create_volk_buffer<int16_t>(STREAM_BUFFER_SIZE * 2);
         else if (sample_format == CS_32)
             buffer_s32 = create_volk_buffer<int32_t>(STREAM_BUFFER_SIZE * 2);
 #ifdef BUILD_ZIQ2
         else if (sample_format == ZIQ2)
-            buffer_s8 = create_volk_buffer<int8_t>(STREAM_BUFFER_SIZE * 2);
+            buffer_s8 = create_volk_buffer<int8_t>(STREAM_BUFFER_SIZE * 4 + sizeof(ziq2::ziq2_iq_pkt_hdr_t) + sizeof(ziq2::ziq2_pkt_hdr_t) + 4);
 #endif
 
         d_sample_format = sample_format;
@@ -65,7 +76,9 @@ namespace dsp
 
     std::string FileSinkBlock::start_recording(std::string path_without_ext, uint64_t samplerate, bool override_filename)
     {
-        rec_mutex.lock();
+        std::lock_guard<std::mutex> lock(rec_mutex);
+        should_work = false;
+        wav_writer.reset();
 
         std::string finalt;
         finalt = path_without_ext + "." + (std::string)d_sample_format;
@@ -76,6 +89,11 @@ namespace dsp
         current_size_out_raw = 0;
 
         output_file = std::ofstream(finalt, std::ios::binary);
+        if (!output_file.is_open())
+        {
+            logger->error("Could not open output baseband file: " + finalt);
+            return {};
+        }
 
         if (d_sample_format == WAV_16)
         {
@@ -109,15 +127,13 @@ namespace dsp
             logger->error("We have created the output baseband file, but it does not exist! There may be a permission issue! File : " + finalt);
 
         should_work = true;
-        rec_mutex.unlock();
-
         return finalt;
     }
 
     void FileSinkBlock::work()
     {
         int nsamples = input_stream->read();
-        if (nsamples <= 0 || !should_work)
+        if (nsamples <= 0)
         {
             input_stream->flush();
             return;
@@ -149,6 +165,17 @@ namespace dsp
                 output_file.write((char *)buffer_s8, nsamples * sizeof(int8_t) * 2);
                 current_size_out += nsamples * sizeof(int8_t) * 2;
             }
+            else if (d_sample_format == CU_8)
+            {
+                const float *samples = reinterpret_cast<const float *>(input_stream->readBuf);
+                for (int i = 0; i < nsamples * 2; i++)
+                {
+                    float sample = std::isnan(samples[i]) ? 0.0f : samples[i];
+                    buffer_u8[i] = static_cast<uint8_t>(std::clamp(sample * 127.0f + 127.0f, 0.0f, 255.0f));
+                }
+                output_file.write((char *)buffer_u8, nsamples * sizeof(uint8_t) * 2);
+                current_size_out += nsamples * sizeof(uint8_t) * 2;
+            }
 #ifdef BUILD_ZIQ
             else if (d_sample_format == ZIQ)
             {
@@ -165,11 +192,10 @@ namespace dsp
             }
 #endif
 
-            input_stream->flush();
-
             output_file.flush();
         }
 
         rec_mutex.unlock();
+        input_stream->flush();
     }
 }

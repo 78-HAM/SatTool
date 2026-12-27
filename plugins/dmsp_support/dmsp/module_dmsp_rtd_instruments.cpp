@@ -66,10 +66,12 @@ namespace dmsp
         uint8_t rtd_words[19];
 
         time_t lastTime = 0;
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read a buffer
             data_in.read((char *)rtd_frame, 19);
+            if (!data_in)
+                break;
 
             shift_array_left(&rtd_frame[0], 19, 6, rtd_words);
 

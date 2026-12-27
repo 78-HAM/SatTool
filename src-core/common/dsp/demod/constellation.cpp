@@ -1,5 +1,6 @@
 #include "constellation.h"
 #include <cmath>
+#include <limits>
 // #include <iostream>
 #include <vector>
 
@@ -319,6 +320,43 @@ namespace dsp
                 lut[x][y] = {bits, phase_err};
             }
         }
+    }
+
+    float constellation_t::estimate_snr(complex_t *samples, int size) const
+    {
+        if (size <= 0)
+            return -100.0f;
+
+        double signal_power = 0;
+        double noise_power = 0;
+        for (int sample_index = 0; sample_index < size; sample_index++)
+        {
+            float real = samples[sample_index].real * const_amp * const_prescale;
+            float imag = samples[sample_index].imag * const_amp * const_prescale;
+            float nearest_distance = std::numeric_limits<float>::max();
+            float nearest_power = 0;
+
+            for (int point_index = 0; point_index < const_states; point_index++)
+            {
+                float real_delta = real - constellation[point_index].real;
+                float imag_delta = imag - constellation[point_index].imag;
+                float distance = real_delta * real_delta + imag_delta * imag_delta;
+                if (distance < nearest_distance)
+                {
+                    nearest_distance = distance;
+                    nearest_power = constellation[point_index].real * constellation[point_index].real +
+                                    constellation[point_index].imag * constellation[point_index].imag;
+                }
+            }
+
+            signal_power += nearest_power;
+            noise_power += nearest_distance;
+        }
+
+        if (noise_power <= 0)
+            return 100.0f;
+
+        return 10.0f * std::log10(static_cast<float>(signal_power / noise_power));
     }
 
     void constellation_t::demod_soft_lut(complex_t sample, int8_t *bits, float *phase_error)

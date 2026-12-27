@@ -20,7 +20,7 @@ namespace noaa
         // Buffers
         soft_buffer = new int8_t[BUFSIZE];
         deframer = std::make_shared<deframing::BPSK_CCSDS_Deframer>(33270, backward ? 0x33c3e4a6 : 0xA116FD71);
-        deframer->CADU_PADDING = 33270 % 8;
+        deframer->CADU_PADDING = (8 - 33270 % 8) % 8;
     }
 
     std::vector<ModuleDataType> NOAAGACDecoderModule::getInputTypes()
@@ -72,10 +72,14 @@ namespace noaa
             gac_pn[real_bit / 8] = gac_pn[real_bit / 8] << 1 | gac_rand_bits[i % 1023];
         }
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)soft_buffer, BUFSIZE);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)soft_buffer, BUFSIZE);
 

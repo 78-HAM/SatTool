@@ -33,10 +33,12 @@ namespace jason3
             ccsds::ccsds_tm::Demuxer demuxer_vcid1(1101, false, 2, 4);
             ccsds::ccsds_tm::Demuxer demuxer_vcid2(1101, false, 2, 4);
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1279);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_tm::VCDU vcdu = ccsds::ccsds_tm::parseVCDU(cadu);

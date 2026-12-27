@@ -41,6 +41,8 @@ namespace image
         {
             if(this_img.depth() != 16)
                 throw satdump_exception("blend_images must be the same bit depth, and 16");
+            if (this_img.channels() != channels)
+                throw satdump_exception("blend_images requires matching channel counts");
             width = std::min(width, this_img.width());
             height = std::min(height, this_img.height());
             are_rgba &= this_img.channels() == 4;
@@ -71,7 +73,7 @@ namespace image
                             num_layers += this_img.getf(3, i);
                         }
 
-                        img_b.setf(c, i, final_val / num_layers);
+                        img_b.setf(c, i, num_layers > 0 ? final_val / num_layers : 0.0);
                     }
                 }
             }
@@ -90,7 +92,7 @@ namespace image
                             final_val += layer_val;
                     }
 
-                    img_b.setf(c, i, final_val / num_layers);
+                    img_b.setf(c, i, num_layers > 0 ? final_val / num_layers : 0.0);
                 }
             }
         }
@@ -101,6 +103,8 @@ namespace image
     {
         if (img1.depth() != img2.depth() || img1.depth() != 16 || img2.depth() != 16)
             throw satdump_exception("merge_images_opacity must be the same bit depth, and 16");
+        if (img1.channels() != img2.channels())
+            throw satdump_exception("merge_images_opacity requires matching channel counts");
 
         const size_t width = std::min<int>(img1.width(), img2.width());
         const size_t height = std::min<int>(img1.height(), img2.height());
@@ -117,7 +121,7 @@ namespace image
             float alpha_2 = (channels_2 == 4 ? (float)img2.get(3, i) / 65535.0f : 1.0f) * op;
             float ret_alpha = alpha_2 + alpha_1 * (1.0f - alpha_2);
             for (int j = 0; j < color_channels; j++)
-                ret.set(j, i, ((alpha_2 * ((float)img2.get(j, i) / 65535.0f) + alpha_1 * ((float)img1.get(j, i) / 65535.0f) * (1.0f - alpha_2)) / ret_alpha) * 65535.0f);
+                ret.set(j, i, ret_alpha > 0.0f ? ((alpha_2 * ((float)img2.get(j, i) / 65535.0f) + alpha_1 * ((float)img1.get(j, i) / 65535.0f) * (1.0f - alpha_2)) / ret_alpha) * 65535.0f : 0);
 
             if (channels_1 == 4)
                 ret.set(3, i, ret_alpha * 65535.0f);

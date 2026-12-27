@@ -124,7 +124,7 @@ namespace ccsds
 
         if (d_cadu_size % 8 != 0) // If this is not a perfect byte length match, pad the frames
         {
-            deframer->CADU_PADDING = d_cadu_size % 8;
+            deframer->CADU_PADDING = (8 - d_cadu_size % 8) % 8;
             logger->info("Frames will be padded!");
         }
     }
@@ -172,7 +172,11 @@ namespace ccsds
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)soft_buffer, d_buffer_size);
+                if (data_in.gcount() != d_buffer_size)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)soft_buffer, d_buffer_size);
 
@@ -200,6 +204,9 @@ namespace ccsds
             // Run deframer
             int frames = deframer->work(viterbi_out, vitout, frame_buffer);
 
+            int rs_total_errors = 0;
+            int rs_codewords = 0;
+            bool rs_failed = false;
             for (int i = 0; i < frames; i++)
             {
                 uint8_t *cadu = &frame_buffer[i * d_cadu_bytes];
@@ -208,7 +215,17 @@ namespace ccsds
                     derand_ccsds(&cadu[d_derand_from], d_cadu_bytes - d_derand_from);
 
                 if (d_rs_interleaving_depth != 0) // RS Correction
+                {
                     reed_solomon->decode_interlaved(&cadu[4], d_rs_dualbasis, d_rs_interleaving_depth, errors);
+                    for (int codeword = 0; codeword < d_rs_interleaving_depth; codeword++)
+                    {
+                        if (errors[codeword] < 0)
+                            rs_failed = true;
+                        else
+                            rs_total_errors += errors[codeword];
+                        rs_codewords++;
+                    }
+                }
 
                 bool valid = true;
                 for (int i = 0; i < d_rs_interleaving_depth; i++)
@@ -235,8 +252,8 @@ namespace ccsds
             module_stats["deframer_lock"] = deframer->getState() == deframer->STATE_SYNCED;
             module_stats["viterbi_ber"] = viterbi_ber;
             module_stats["viterbi_lock"] = viterbi_lock;
-            if (d_rs_interleaving_depth != 0)
-                module_stats["rs_avg"] = (errors[0] + errors[1] + errors[2] + errors[3]) / 4;
+            if (d_rs_interleaving_depth > 0)
+                module_stats["rs_avg"] = rs_codewords > 0 && !rs_failed ? static_cast<double>(rs_total_errors) / rs_codewords : -1.0;
 
             if (time(NULL) % 10 == 0 && lastTime != time(NULL))
             {

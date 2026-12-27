@@ -30,10 +30,12 @@ namespace geoscan
         std::vector<uint8_t> img_vector(878 * 56, 0);
 
         time_t lastTime = 0;
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             data_in.read((char *)frame_buffer, 70);
+            if (!data_in)
+                break;
 
             if (frame_buffer[4] == 0x84) // TLM
             {

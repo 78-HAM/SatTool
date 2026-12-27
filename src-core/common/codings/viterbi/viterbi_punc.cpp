@@ -28,8 +28,8 @@ namespace viterbi
         output_buffer = new uint8_t[d_buffer_size * 8];
 
         for (int s = 0; s < 2; s++)
-            for (int i = 0; i < 12; i++)
-                for (int y = 0; y < 2; y++)
+            for (int i = 0; i < 16; i++)
+                for (int y = 0; y < 4; y++)
                     d_bers[s][i][y] = 10;
     }
 
@@ -52,7 +52,7 @@ namespace viterbi
             }
         }
 
-        return (errors / total) * ratio;
+        return total == 0 ? 10.0f : (errors / total) * ratio;
     }
 
     int Viterbi_Depunc::work(int8_t *input, int size, uint8_t *output)
@@ -80,14 +80,12 @@ namespace viterbi
                         cc_decoder_ber.work(ber_depunc_buffer, ber_decoded_buffer, lenp);      // Decode....
                         cc_encoder_ber.work(ber_decoded_buffer, ber_encoded_buffer, lenp / 2); // ....then reencode for comparison
 
-                        test_bit_len = lenp;
+                        d_bers[s][shift][phase] = get_ber(ber_depunc_buffer, ber_encoded_buffer, lenp, depunc->get_berscale()); // Compute BER between initial buffer and re-encoded
 
-                        d_bers[s][phase][shift] = get_ber(ber_depunc_buffer, ber_encoded_buffer, lenp, depunc->get_berscale()); // Compute BER between initial buffer and re-encoded
-
-                        if (d_bers[s][phase][shift] < d_ber_thresold &&
-                            d_bers[s][phase][shift] < d_ber) // Check for a lock
+                        if (d_bers[s][shift][phase] < d_ber_thresold &&
+                            d_bers[s][shift][phase] < d_ber) // Check for a lock
                         {
-                            d_ber = d_bers[s][phase][shift]; // Set current BER
+                            d_ber = d_bers[s][shift][phase]; // Set current BER
                             d_iq_swap = s;                   // Set IQ swap
                             d_state = ST_SYNCED;             // Set the decoder state to SYNCED so we start decoding
                             d_phase = (phase_t)phase;        // Set current phase
@@ -116,8 +114,8 @@ namespace viterbi
             cc_decoder.work(depunc_buffer, output, sz); // Decode entire buffer
             out_n = sz / 2;
 
-            cc_encoder_ber.work(output, ber_encoded_buffer);                     // Re-encoded for a BER check
-            d_ber = get_ber(depunc_buffer, ber_encoded_buffer, test_bit_len, 5); // Compute BER
+            cc_encoder_ber.work(output, ber_encoded_buffer, out_n); // Re-encoded for a BER check
+            d_ber = get_ber(depunc_buffer, ber_encoded_buffer, sz, depunc->get_berscale());
 
             if (d_ber > d_ber_thresold) // Check current BER
             {
@@ -143,10 +141,14 @@ namespace viterbi
             float ber = 10;
 
             for (int s = 0; s < (d_check_iq_swap ? 2 : 1); s++)
+            {
                 for (phase_t phase : d_phases_to_check)
-                    for (int o = 0; o < 12; o++)
-                        if (ber > d_bers[s][o][phase])
-                            ber = d_bers[s][o][phase];
+                {
+                    for (int shift = 0; shift < depunc->get_numstates() * 2; shift++)
+                        if (ber > d_bers[s][shift][phase])
+                            ber = d_bers[s][shift][phase];
+                }
+            }
 
             return ber;
         }

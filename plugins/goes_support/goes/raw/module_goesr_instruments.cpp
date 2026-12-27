@@ -44,10 +44,12 @@ namespace goes
                 suvi_reader.directory = suvi_dir;
             }
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1024);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_aos::VCDU vcdu = ccsds::ccsds_aos::parseVCDU(cadu);

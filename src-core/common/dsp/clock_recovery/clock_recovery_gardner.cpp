@@ -19,17 +19,17 @@ namespace dsp
         omega_mid = omega;
         omega_limit = omega_relative_limit * omega;
 
-        // Buffer
-#if DO_BRANCH
-        buffer = create_volk_buffer<T>(pfb.ntaps * 4);
-#else
-        buffer = create_volk_buffer<T>(STREAM_BUFFER_SIZE);
-#endif
+        bufs = 20;
 
         // Init interpolator
         pfb.init(windowed_sinc(nfilt * ntaps, hz_to_rad(0.5 / (double)nfilt, 1.0), window::nuttall, nfilt), nfilt);
 
-        bufs = 20;
+        // Buffer
+#if DO_BRANCH
+        buffer = create_volk_buffer<T>(pfb.ntaps * 4);
+#else
+        buffer = create_volk_buffer<T>(STREAM_BUFFER_SIZE + pfb.ntaps + bufs);
+#endif
     }
 
     template <typename T>

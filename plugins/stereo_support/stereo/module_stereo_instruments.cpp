@@ -44,8 +44,16 @@ namespace stereo
             std::ifstream data_in("./stereo_secchi_out.tmp", std::ios::binary);
             uint16_t *buffer = new uint16_t[size * size];
             data_in.read((char *)buffer, sizeof(uint16_t) * size * size);
+            if (data_in.gcount() != static_cast<std::streamsize>(sizeof(uint16_t) * size * size))
+            {
+                delete[] buffer;
+                data_in.close();
+                std::filesystem::remove("./stereo_secchi_out.tmp");
+                return image::Image();
+            }
             image::Image img(buffer, 16, size, size, 1);
             delete[] buffer;
+            data_in.close();
 
             if (std::filesystem::exists("./stereo_secchi_out.tmp"))
                 std::filesystem::remove("./stereo_secchi_out.tmp");
@@ -84,10 +92,12 @@ namespace stereo
 
         secchi_reader = new secchi::SECCHIReader(d_parameters["icer_path"], directory + "/SECCHI");
 
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read buffer
             data_in.read((char *)&cadu, 1119);
+            if (!data_in)
+                break;
 
             // Parse this transport frame
             ccsds::ccsds_tm::VCDU vcdu = ccsds::ccsds_tm::parseVCDU(cadu);

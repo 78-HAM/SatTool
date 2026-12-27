@@ -48,10 +48,12 @@ namespace coriolis
                                                                    std::make_shared<WindSatReader>(10, 1662),
                                                                    std::make_shared<WindSatReader>(11, 1662)};
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)buffer, 1024);
+                if (!data_in)
+                    break;
 
                 for (int ff = 0; ff < 15; ff++)
                 {

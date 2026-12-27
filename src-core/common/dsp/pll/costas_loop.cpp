@@ -5,6 +5,8 @@ namespace dsp
     CostasLoopBlock::CostasLoopBlock(std::shared_ptr<dsp::stream<complex_t>> input, float loop_bw, unsigned int order, float freq_limit)
         : Block(input), order(order), loop_bw(loop_bw), freq_limit_min(-freq_limit), freq_limit_max(freq_limit)
     {
+        if (order != 2 && order != 4 && order != 8)
+            throw satdump_exception("Costas loop order must be 2, 4, or 8");
         float damping = sqrtf(2.0f) / 2.0f;
         float denom = (1.0 + 2.0 * damping * loop_bw + loop_bw * loop_bw);
         alpha = (4 * damping * loop_bw) / denom;
@@ -22,6 +24,7 @@ namespace dsp
 
         for (int i = 0; i < nsamples; i++)
         {
+            error = 0.0f;
             // Mix input & VCO
             tmp_val = input_stream->readBuf[i] * complex_t(cosf(-phase), sinf(-phase));
             output_stream->writeBuf[i] = tmp_val;
@@ -41,6 +44,8 @@ namespace dsp
                     error = ((tmp_val.real > 0.0f ? 1.0f : -1.0f) * tmp_val.imag - (tmp_val.imag > 0.0f ? 1.0f : -1.0f) * tmp_val.real * K);
                 else
                     error = ((tmp_val.real > 0.0f ? 1.0f : -1.0f) * tmp_val.imag * K - (tmp_val.imag > 0.0f ? 1.0f : -1.0f) * tmp_val.real);
+                break;
+            default:
                 break;
             }
 

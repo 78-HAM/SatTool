@@ -40,10 +40,12 @@ namespace tubin
 
         const int payload_size = 514 - 2; // CADU Payload area size
 
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read cadu
             data_in.read((char *)cadu, 552);
+            if (!data_in)
+                break;
 
             if (cadu[4] == 0x20) // Imagery Channel, VIS
             {

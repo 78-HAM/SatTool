@@ -56,6 +56,7 @@ namespace dsp
     public:
         void make_lut(int resolution);
         void demod_soft_lut(complex_t sample, int8_t *bits, float *phase_error = nullptr);
+        float estimate_snr(complex_t *samples, int size) const;
 
     public:
         constellation_t(constellation_type_t type, float g1 = 0, float g2 = 0);

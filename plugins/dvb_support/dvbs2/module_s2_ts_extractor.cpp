@@ -74,6 +74,13 @@ namespace dvbs2
             filesize = 0;
         if (input_data_type == DATA_FILE)
             data_in = std::ifstream(d_input_file, std::ios::binary);
+        if (output_data_type == DATA_FILE)
+        {
+            data_out = std::ofstream(d_output_file_hint + ".ts", std::ios::binary);
+            if (!data_out.is_open())
+                throw satdump_exception("Could not open TS output file");
+            d_output_files.push_back(d_output_file_hint + ".ts");
+        }
 
         logger->info("Using input bbframes " + d_input_file);
 
@@ -84,11 +91,15 @@ namespace dvbs2
 
         dvbs2::BBFrameTSParser ts_extractor(bbframe_size);
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)bb_buffer, bbframe_size / 8);
+                if (data_in.gcount() != bbframe_size / 8)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)bb_buffer, bbframe_size / 8);
 
@@ -108,7 +119,8 @@ namespace dvbs2
             if (time(NULL) % 10 == 0 && lastTime != time(NULL))
             {
                 lastTime = time(NULL);
-                logger->info("Progress " + std::to_string(round(((double)progress / (double)filesize) * 1000.0) / 10.0) + "%%");
+                if (filesize > 0)
+                    logger->info("Progress " + std::to_string(round(((double)progress / (double)filesize) * 1000.0) / 10.0) + "%%");
             }
         }
 

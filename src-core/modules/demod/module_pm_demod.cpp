@@ -133,11 +133,7 @@ namespace demod
             constellation.pushComplex(rec->output_stream->readBuf, dat_size);
 
             // Estimate SNR
-            snr_estimator.update(rec->output_stream->readBuf, dat_size);
-            snr = snr_estimator.snr();
-
-            if (snr > peak_snr)
-                peak_snr = snr;
+            updateSNR(rec->output_stream->readBuf, dat_size);
 
             // Update freq
             display_freq = dsp::rad_to_hz(pll->getFreq(), final_samplerate);

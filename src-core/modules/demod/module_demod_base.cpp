@@ -46,10 +46,64 @@ namespace demod
         if (parameters.count("dump_intermediate") > 0)
             d_dump_intermediate = parameters["dump_intermediate"].get<std::string>();
 
-        snr = 0;
-        peak_snr = 0;
+        snr = -100.0f;
+        peak_snr = -100.0f;
 
         showWaterfall = satdump::config::main_cfg["user_interface"]["show_waterfall_demod_fft"]["value"].get<bool>();
+    }
+
+    void BaseDemodModule::updateSNR(complex_t *samples, int count)
+    {
+        if (count <= 0)
+            return;
+
+        snr_estimator.update(samples, count);
+        snr = snr_estimator.snr();
+        if (snr > peak_snr)
+            peak_snr = snr;
+        snr_plot.record(snr, count);
+    }
+
+    void BaseDemodModule::updateSNRFromReal(float *samples, int count)
+    {
+        if (count <= 0)
+            return;
+
+        int complex_count = 0;
+        int sample_index = 0;
+
+        if (has_pending_snr_sample)
+        {
+            snr_pair_buffer.resize(1 + count / 2);
+            snr_pair_buffer[complex_count++] = complex_t(pending_snr_sample, samples[sample_index++]);
+            has_pending_snr_sample = false;
+        }
+        else
+        {
+            snr_pair_buffer.resize((count + 1) / 2);
+        }
+
+        while (sample_index + 1 < count)
+        {
+            snr_pair_buffer[complex_count++] = complex_t(samples[sample_index], samples[sample_index + 1]);
+            sample_index += 2;
+        }
+
+        if (sample_index < count)
+        {
+            pending_snr_sample = samples[sample_index];
+            has_pending_snr_sample = true;
+        }
+
+        if (complex_count == 0)
+            return;
+
+        snr_estimator.update(snr_pair_buffer.data(), complex_count);
+        snr = snr_estimator.snr();
+        if (snr > peak_snr)
+            peak_snr = snr;
+        const int fresh_sample_count = count - (has_pending_snr_sample ? 1 : 0);
+        snr_plot.record(snr, fresh_sample_count);
     }
 
     void BaseDemodModule::initb(bool resample_here)

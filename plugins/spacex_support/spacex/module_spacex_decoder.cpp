@@ -57,10 +57,12 @@ namespace spacex
         int ph = PHASE_0;
         bool swap = false;
 
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read buffer
             data_in.read((char *)buffer, BUFFER_SIZE);
+            if (!data_in)
+                break;
 
             if (qpsk)
                 rotate_soft((int8_t *)buffer, BUFFER_SIZE, (phase_t)ph, swap);

@@ -47,10 +47,12 @@ namespace meteor
             nlohmann::json msu_mr_telemetry;
             nlohmann::json msu_mr_telemetry_calib;
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1024);
+                if (!data_in)
+                    break;
 
                 std::vector<std::vector<uint8_t>> msumr_frames;
                 std::vector<std::vector<uint8_t>> mtvza_frames, mtvza_frames2;

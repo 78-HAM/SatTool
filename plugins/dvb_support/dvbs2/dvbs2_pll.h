@@ -34,16 +34,10 @@ namespace dvbs2
         {
             if (pilots)
             {
-                int raw_size = (frame_slot_count - 90) / 90;
-                pilot_cnt = 1;
-                raw_size -= 16; // First pilot is 16 slots after the SOF
-
-                while (raw_size > 16)
-                {
-                    raw_size -= 16; // The rest is 32 symbols further
-                    pilot_cnt++;
-                }
+                pilot_cnt = s2_pilot_count(frame_slot_count);
             }
+            else
+                pilot_cnt = 0;
         }
 
         std::shared_ptr<dsp::constellation_t> constellation;

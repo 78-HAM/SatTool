@@ -30,10 +30,12 @@ namespace oceansat
             time_t lastTime = 0;
             uint8_t buffer[92220];
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)buffer, 92220);
+                if (!data_in)
+                    break;
 
                 ocm_reader.work(buffer);
 

@@ -39,11 +39,13 @@ namespace noaa
             {
                 uint16_t buffer[11090] = {0};
 
-                while (!data_in.eof())
+                while (data_in.good())
                 {
                     if (!is_gac)
                     {
                         data_in.read((char *)&buffer[0], 11090 * 2);
+                        if (!data_in)
+                            break;
                         avhrr_reader.work_noaa(buffer); // avhrr
 
                         { // getting the TIP/AIP out
@@ -80,6 +82,8 @@ namespace noaa
                     {
                         uint8_t rawWords[4159];
                         data_in.read((char *)rawWords, 4159);
+                        if (!data_in)
+                            break;
                         repackBytesTo10bits(rawWords, 4159, buffer);
 
                         avhrr_reader.work_noaa(buffer); // avhrr
@@ -427,9 +431,11 @@ namespace noaa
             {
                 std::vector<uint8_t> scid_list;
                 uint8_t buffer[104];
-                while (!data_in.eof())
+                while (data_in.good())
                 {
                     data_in.read((char *)&buffer[0], 104);
+                    if (!data_in)
+                        break;
                     hirs_reader.work(buffer);
                     sem_reader.work(buffer);
                     telemetry_reader.work(buffer);

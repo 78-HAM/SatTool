@@ -68,10 +68,11 @@ void AutoTrackApp::stop_processing()
 
 void AutoTrackApp::start_recording()
 {
-    splitter->set_enabled("record", true);
-
     std::string filename = d_output_folder + "/" + prepareBasebandFileName(getTime(), get_samplerate(), frequency_hz);
     std::string recorder_filename = file_sink->start_recording(filename, get_samplerate());
+    if (recorder_filename.empty())
+        return;
+    splitter->set_enabled("record", true);
     logger->info("Recording to " + recorder_filename);
     is_recording = true;
 }

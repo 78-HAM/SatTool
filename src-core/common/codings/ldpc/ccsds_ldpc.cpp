@@ -51,7 +51,7 @@ namespace codings
 
                 d_frame_size = pcm.get_n_cols() - d_M; // Punctured codeword size
                 d_codeword_size = pcm.get_n_cols();    // Full codeword size
-                d_data_size = pcm.get_n_rows() - d_M;  // Data words size
+                d_data_size = pcm.get_n_cols() - pcm.get_n_rows(); // Information bits
 
                 depunc_buffer_in = dsp::create_volk_buffer<int8_t>(d_codeword_size * MAX_SIMD_SIZE);
                 depunc_buffer_ou = dsp::create_volk_buffer<uint8_t>(d_codeword_size * MAX_SIMD_SIZE);
@@ -79,9 +79,10 @@ namespace codings
             {
                 for (int i = 0; i < d_simd; i++)
                 {
-                    memcpy(&depunc_buffer_in[i * d_codeword_size + 18], &codeword[i * d_frame_size], 8158);
-                    for (int i = 0; i < d_simd; i++) // First 18s are 0s
-                        memset(&depunc_buffer_in[i * d_codeword_size], 0, 18);
+                    int8_t *decoded_codeword = &depunc_buffer_in[i * d_codeword_size];
+                    const int8_t *transmitted_codeword = &codeword[i * d_frame_size];
+                    memset(decoded_codeword, 0, 16); // First 16 bits are punctured
+                    memcpy(decoded_codeword + 16, transmitted_codeword, d_frame_size);
                 }
             }
             else
@@ -89,7 +90,7 @@ namespace codings
                 for (int i = 0; i < d_simd; i++)
                 {
                     memcpy(&depunc_buffer_in[i * d_codeword_size], &codeword[i * d_frame_size], d_frame_size);
-                    // Last d_M bits are 0s
+                    // Restore punctured bits as erased symbols
                     memset(&depunc_buffer_in[i * d_codeword_size + d_frame_size], 0, d_M);
                 }
             }
@@ -108,7 +109,7 @@ namespace codings
             {
                 for (int i = 0; i < d_simd; i++)
                 {
-                    memcpy(&frame[i * d_frame_size], &depunc_buffer_ou[i * d_codeword_size + 18], 8158);
+                    memcpy(&frame[i * d_frame_size], &depunc_buffer_ou[i * d_codeword_size + 16], d_frame_size);
                 }
             }
             else

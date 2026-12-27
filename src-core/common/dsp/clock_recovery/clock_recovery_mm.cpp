@@ -31,7 +31,7 @@ namespace dsp
 #if DO_BRANCH
         buffer = create_volk_buffer<T>(pfb.ntaps * 4);
 #else
-        buffer = create_volk_buffer<T>(STREAM_BUFFER_SIZE);
+        buffer = create_volk_buffer<T>(STREAM_BUFFER_SIZE + pfb.ntaps);
 #endif
     }
 

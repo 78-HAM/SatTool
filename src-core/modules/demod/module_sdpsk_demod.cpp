@@ -110,11 +110,7 @@ namespace demod
             constellation.pushFloatAndGaussian(rec->output_stream->readBuf, rec->output_stream->getDataSize());
 
             // Estimate SNR
-            snr_estimator.update((complex_t *)rec->output_stream->readBuf, dat_size / 2);
-            snr = snr_estimator.snr();
-
-            if (snr > peak_snr)
-                peak_snr = snr;
+            updateSNRFromReal(rec->output_stream->readBuf, dat_size);
 
             for (int i = 0; i < dat_size; i++)
                 sym_buffer[i] = clamp(rec->output_stream->readBuf[i] * 400);

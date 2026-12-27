@@ -1,6 +1,8 @@
 #pragma once
 #include <mutex>
 #include <condition_variable>
+#include <atomic>
+#include <algorithm>
 #include <volk/volk.h>
 #include <string.h>
 #include "common/dsp/complex.h"
@@ -86,7 +88,7 @@ namespace dsp
             rdyCV.wait(lck, [this]
                        { return (dataReady || readerStop); });
 
-            return (readerStop ? -1 : dataSize);
+            return readerStop ? -1 : dataSize.load();
         }
 
         void flush()
@@ -131,7 +133,11 @@ namespace dsp
 
         void clearReadStop() { readerStop = false; }
         int getDataSize() { return dataSize; }
-        bool getReady() { return dataReady; }
+        bool getReady()
+        {
+            std::lock_guard<std::mutex> lck(rdyMtx);
+            return dataReady;
+        }
 
         T *writeBuf;
         T *readBuf;
@@ -145,10 +151,10 @@ namespace dsp
         std::condition_variable rdyCV;
         bool dataReady = false;
 
-        bool readerStop = false;
-        bool writerStop = false;
+        std::atomic<bool> readerStop{false};
+        std::atomic<bool> writerStop{false};
 
-        int dataSize = 0;
+        std::atomic<int> dataSize{0};
     };
 
     template <class T>
@@ -170,8 +176,10 @@ namespace dsp
 
         void init(int maxLatency)
         {
+            T *new_buffer = new T[RING_BUF_SZ];
+            delete[] _buffer;
             size = RING_BUF_SZ;
-            _buffer = new T[size];
+            _buffer = new_buffer;
             _stopReader = false;
             _stopWriter = false;
             this->maxLatency = maxLatency;
@@ -206,12 +214,11 @@ namespace dsp
 
                 dataRead += toRead;
 
-                _readable_mtx.lock();
-                readable -= toRead;
-                _readable_mtx.unlock();
-                _writable_mtx.lock();
-                writable += toRead;
-                _writable_mtx.unlock();
+                {
+                    std::lock_guard<std::mutex> lock(state_mutex);
+                    readable -= toRead;
+                    writable += toRead;
+                }
                 readc = (readc + toRead) % size;
                 canWriteVar.notify_one();
             }
@@ -242,12 +249,11 @@ namespace dsp
 
                 dataRead += toRead;
 
-                _readable_mtx.lock();
-                readable -= toRead;
-                _readable_mtx.unlock();
-                _writable_mtx.lock();
-                writable += toRead;
-                _writable_mtx.unlock();
+                {
+                    std::lock_guard<std::mutex> lock(state_mutex);
+                    readable -= toRead;
+                    writable += toRead;
+                }
                 readc = (readc + toRead) % size;
                 canWriteVar.notify_one();
             }
@@ -262,12 +268,11 @@ namespace dsp
 
                 dataRead += toRead;
 
-                _readable_mtx.lock();
-                readable -= toRead;
-                _readable_mtx.unlock();
-                _writable_mtx.lock();
-                writable += toRead;
-                _writable_mtx.unlock();
+                {
+                    std::lock_guard<std::mutex> lock(state_mutex);
+                    readable -= toRead;
+                    writable += toRead;
+                }
                 readc = (readc + toRead) % size;
                 canWriteVar.notify_one();
             }
@@ -276,37 +281,17 @@ namespace dsp
 
         int waitUntilReadable()
         {
-            if (_stopReader)
-            {
-                return -1;
-            }
-            int _r = getReadable();
-            if (_r != 0)
-            {
-                return _r;
-            }
-            std::unique_lock<std::mutex> lck(_readable_mtx);
-            canReadVar.wait(lck, [=]()
-                            { return ((this->getReadable(false) > 0) || this->getReadStop()); });
-            if (_stopReader)
-            {
-                return -1;
-            }
-            return getReadable(false);
+            std::unique_lock<std::mutex> lock(state_mutex);
+            canReadVar.wait(lock, [this] { return readable > 0 || _stopReader; });
+            return _stopReader ? -1 : readable;
         }
 
         int getReadable(bool lock = true)
         {
+            std::unique_lock<std::mutex> guard(state_mutex, std::defer_lock);
             if (lock)
-            {
-                _readable_mtx.lock();
-            };
-            int _r = readable;
-            if (lock)
-            {
-                _readable_mtx.unlock();
-            };
-            return _r;
+                guard.lock();
+            return readable;
         }
 
         int write(T *data, int len)
@@ -333,12 +318,11 @@ namespace dsp
 
                 dataWritten += toWrite;
 
-                _readable_mtx.lock();
-                readable += toWrite;
-                _readable_mtx.unlock();
-                _writable_mtx.lock();
-                writable -= toWrite;
-                _writable_mtx.unlock();
+                {
+                    std::lock_guard<std::mutex> lock(state_mutex);
+                    readable += toWrite;
+                    writable -= toWrite;
+                }
                 writec = (writec + toWrite) % size;
 
                 canReadVar.notify_one();
@@ -348,75 +332,61 @@ namespace dsp
 
         int waitUntilwritable()
         {
-            if (_stopWriter)
-            {
-                return -1;
-            }
-            int _w = getWritable();
-            if (_w != 0)
-            {
-                return _w;
-            }
-            std::unique_lock<std::mutex> lck(_writable_mtx);
-            canWriteVar.wait(lck, [=]()
-                             { return ((this->getWritable(false) > 0) || this->getWriteStop()); });
-            if (_stopWriter)
-            {
-                return -1;
-            }
-            return getWritable(false);
+            std::unique_lock<std::mutex> lock(state_mutex);
+            canWriteVar.wait(lock, [this] { return getWritable(false) > 0 || _stopWriter; });
+            return _stopWriter ? -1 : getWritable(false);
         }
 
         int getWritable(bool lock = true)
         {
+            std::unique_lock<std::mutex> guard(state_mutex, std::defer_lock);
             if (lock)
-            {
-                _writable_mtx.lock();
-            };
-            int _w = writable;
-            if (lock)
-            {
-                _writable_mtx.unlock();
-                _readable_mtx.lock();
-            };
-            int _r = readable;
-            if (lock)
-            {
-                _readable_mtx.unlock();
-            };
-            return std::max<int>(std::min<int>(_w, maxLatency - _r), 0);
+                guard.lock();
+            return std::max(0, std::min(writable, maxLatency - readable));
         }
 
         void stopReader()
         {
-            _stopReader = true;
+            {
+                std::lock_guard<std::mutex> lock(state_mutex);
+                _stopReader = true;
+            }
             canReadVar.notify_one();
         }
 
         void stopWriter()
         {
-            _stopWriter = true;
+            {
+                std::lock_guard<std::mutex> lock(state_mutex);
+                _stopWriter = true;
+            }
             canWriteVar.notify_one();
         }
 
-        bool getReadStop() { return _stopReader; }
-        bool getWriteStop() { return _stopWriter; }
+        bool getReadStop() { return _stopReader.load(); }
+        bool getWriteStop() { return _stopWriter.load(); }
         void clearReadStop() { _stopReader = false; }
         void clearWriteStop() { _stopWriter = false; }
-        void setMaxLatency(int maxLatency) { this->maxLatency = maxLatency; }
+        void setMaxLatency(int maxLatency)
+        {
+            {
+                std::lock_guard<std::mutex> lock(state_mutex);
+                this->maxLatency = maxLatency;
+            }
+            canWriteVar.notify_one();
+        }
 
     private:
-        T *_buffer;
+        T *_buffer = nullptr;
         int size = 0;
         int readc;
         int writec;
         int readable;
         int writable;
         int maxLatency;
-        bool _stopReader;
-        bool _stopWriter;
-        std::mutex _readable_mtx;
-        std::mutex _writable_mtx;
+        std::atomic<bool> _stopReader{false};
+        std::atomic<bool> _stopWriter{false};
+        std::mutex state_mutex;
         std::condition_variable canReadVar;
         std::condition_variable canWriteVar;
     };

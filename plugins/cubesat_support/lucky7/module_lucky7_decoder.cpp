@@ -29,10 +29,12 @@ namespace lucky7
         std::map<int, ImagePayload> wip_image_payloads;
 
         time_t lastTime = 0;
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             data_in.read((char *)frame_buffer, 35);
+            if (data_in.gcount() != 35)
+                break;
 
             if (frame_buffer[1] == 0x00) // TLM
             {
@@ -55,6 +57,9 @@ namespace lucky7
                 }
 
                 ImagePayload &payload = wip_image_payloads[total_chunks];
+
+                if (current_chunk >= payload.total_chunks)
+                    continue;
 
                 memcpy(&payload.payload[current_chunk * 28], &frame_buffer[7], 28);
                 payload.has_chunks[current_chunk] = true;

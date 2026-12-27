@@ -22,7 +22,7 @@ namespace ccsds
           d_ldpc_iterations(parameters["ldpc_iterations"].get<int>()),
 
           d_internal_stream(parameters.count("internal_stream") > 0 ? parameters["internal_stream"].get<bool>() : false),
-          d_cadu_size(parameters.count("internal_stream") > 0 ? parameters["internal_cadu_size"].get<int>() : 0),
+          d_cadu_size(parameters.count("internal_cadu_size") > 0 ? parameters["internal_cadu_size"].get<int>() : 0),
           d_cadu_bytes(ceil(d_cadu_size / 8.0)) // If we can't use complete bytes, add one and padding
     {
         // Get constellation
@@ -60,6 +60,9 @@ namespace ccsds
         // Parse internal sync marker if set
         if (d_internal_stream)
         {
+            if (d_cadu_size <= 0)
+                throw satdump_exception("CCSDS LDPC Decoder : internal_cadu_size must be positive when internal_stream is enabled!");
+
             uint32_t asm_sync = 0x1acffc1d;
             if (parameters.count("internal_asm") > 0)
                 asm_sync = std::stoul(parameters["internal_asm"].get<std::string>(), nullptr, 16);
@@ -68,15 +71,16 @@ namespace ccsds
 
             if (d_cadu_size % 8 != 0) // If this is not a perfect byte length match, pad the frames
             {
-                deframer->CADU_PADDING = d_cadu_size % 8;
+                deframer->CADU_PADDING = (8 - d_cadu_size % 8) % 8;
                 logger->info("Frames will be padded!");
             }
         }
 
         soft_buffer = new int8_t[d_ldpc_frame_size];
         frames_in_ldpc_buffer = 0;
-        ldpc_input_buffer = new int8_t[(d_ldpc_frame_size - d_ldpc_asm_size) * d_ldpc_simd];
-        ldpc_output_buffer = new uint8_t[(d_ldpc_frame_size - d_ldpc_asm_size) * d_ldpc_simd];
+        const int transmitted_codeword_size = d_ldpc_frame_size - d_ldpc_asm_size;
+        ldpc_input_buffer = new int8_t[transmitted_codeword_size * d_ldpc_simd];
+        ldpc_output_buffer = new uint8_t[transmitted_codeword_size * d_ldpc_simd];
         deframer_buffer = new uint8_t[d_ldpc_frame_size * 64];
 
         is_started = true;
@@ -123,11 +127,83 @@ namespace ccsds
         phase_t phase;
         bool swap;
 
+        auto decode_buffered_frames = [&](int frame_count)
+        {
+            if (frame_count <= 0)
+                return;
+
+            const int transmitted_codeword_size = d_ldpc_frame_size - d_ldpc_asm_size;
+            for (int i = frame_count; i < d_ldpc_simd; i++)
+                memcpy(&ldpc_input_buffer[i * transmitted_codeword_size],
+                       &ldpc_input_buffer[(frame_count - 1) * transmitted_codeword_size],
+                       transmitted_codeword_size);
+
+#if 1 // For debug if necessary
+            ldpc_corr = ldpc_dec->decode(ldpc_input_buffer, ldpc_output_buffer, d_ldpc_iterations);
+#else
+            for (int i = 0; i < d_ldpc_simd * transmitted_codeword_size; i++)
+                ldpc_output_buffer[i] = ldpc_input_buffer[i] > 0;
+#endif
+
+            if (d_internal_stream)
+            {
+                for (int i = 0; i < frame_count; i++)
+                {
+                    int frames = deframer->work(&ldpc_output_buffer[i * transmitted_codeword_size], d_ldpc_data_size, deframer_buffer);
+                    for (int frame = 0; frame < frames; frame++)
+                    {
+                        const uint8_t *cadu = &deframer_buffer[frame * d_cadu_bytes];
+                        if (output_data_type == DATA_FILE)
+                            data_out.write((const char *)cadu, d_cadu_bytes);
+                        else
+                            output_fifo->write(cadu, d_cadu_bytes);
+                    }
+                }
+            }
+            else
+            {
+                const int codeword_bytes = transmitted_codeword_size / 8;
+                memset(deframer_buffer, 0, frame_count * codeword_bytes);
+                for (int frame = 0; frame < frame_count; frame++)
+                {
+                    uint8_t *packed_frame = &deframer_buffer[frame * codeword_bytes];
+                    for (int bit = 0; bit < transmitted_codeword_size; bit++)
+                        packed_frame[bit / 8] = packed_frame[bit / 8] << 1 | ldpc_output_buffer[frame * transmitted_codeword_size + bit];
+                }
+
+                const uint8_t sync_32[] = {0x1a, 0xcf, 0xfc, 0x1d};
+                const uint8_t sync_64[] = {0x03, 0x47, 0x76, 0xc7, 0x27, 0x28, 0x95, 0xb0};
+                const uint8_t *sync = d_ldpc_asm_size == 32 ? sync_32 : sync_64;
+                const int sync_size = d_ldpc_asm_size / 8;
+
+                for (int frame = 0; frame < frame_count; frame++)
+                {
+                    const uint8_t *packed_frame = &deframer_buffer[frame * codeword_bytes];
+                    if (output_data_type == DATA_FILE)
+                    {
+                        data_out.write((const char *)sync, sync_size);
+                        data_out.write((const char *)packed_frame, codeword_bytes);
+                    }
+                    else
+                    {
+                        output_fifo->write(sync, sync_size);
+                        output_fifo->write(packed_frame, codeword_bytes);
+                    }
+                }
+            }
+
+            frames_in_ldpc_buffer = 0;
+        };
+
         while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)soft_buffer, d_ldpc_frame_size);
+                if (data_in.gcount() != d_ldpc_frame_size)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)soft_buffer, d_ldpc_frame_size);
 
@@ -143,7 +219,11 @@ namespace ccsds
                 memmove(soft_buffer, &soft_buffer[pos], d_ldpc_frame_size - pos);
 
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)&soft_buffer[d_ldpc_frame_size - pos], pos);
+                    if (data_in.gcount() != pos)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)&soft_buffer[d_ldpc_frame_size - pos], pos);
             }
@@ -171,70 +251,16 @@ namespace ccsds
 
             // Derand
             if (d_derand)
-                derand_ccsds_soft(&soft_buffer[d_ldpc_asm_size], d_ldpc_codeword_size - d_ldpc_asm_size);
+                derand_ccsds_soft(&soft_buffer[d_ldpc_asm_size], d_ldpc_frame_size - d_ldpc_asm_size);
 
             // LDPC Decoding
-            memcpy(&ldpc_input_buffer[frames_in_ldpc_buffer * d_ldpc_codeword_size], &soft_buffer[d_ldpc_asm_size], d_ldpc_codeword_size);
+            const int transmitted_codeword_size = d_ldpc_frame_size - d_ldpc_asm_size;
+            memcpy(&ldpc_input_buffer[frames_in_ldpc_buffer * transmitted_codeword_size],
+                   &soft_buffer[d_ldpc_asm_size], transmitted_codeword_size);
             frames_in_ldpc_buffer++;
 
             if (frames_in_ldpc_buffer == d_ldpc_simd)
-            {
-#if 1 // For debug if necessary
-                ldpc_corr = ldpc_dec->decode(ldpc_input_buffer, ldpc_output_buffer, d_ldpc_iterations);
-#else
-                for (int i = 0; i < d_ldpc_simd * d_ldpc_codeword_size; i++)
-                    ldpc_output_buffer[i] = ldpc_input_buffer[i] > 0;
-#endif
-
-                if (d_internal_stream)
-                {
-                    for (int i = 0; i < d_ldpc_simd; i++)
-                    {
-                        // Deframe
-                        int frames = deframer->work(&ldpc_output_buffer[i * d_ldpc_codeword_size], d_ldpc_data_size, deframer_buffer);
-                        for (int i = 0; i < frames; i++)
-                            data_out.write((char *)&deframer_buffer[i * d_cadu_bytes], d_cadu_bytes);
-                    }
-                }
-                else
-                {
-                    // Repack
-                    for (int i = 0; i < d_ldpc_simd * d_ldpc_codeword_size; i++)
-                        deframer_buffer[i / 8] = deframer_buffer[i / 8] << 1 | ldpc_output_buffer[i];
-
-                    for (int i = 0; i < d_ldpc_simd; i++)
-                    {
-                        // Write directly
-                        if (d_ldpc_asm_size == 32)
-                        {
-                            const uint32_t sync = 0x1acffc1d;
-                            if (output_data_type == DATA_FILE)
-                                data_out.write((char *)&sync, 4);
-                            else
-                                output_fifo->write((uint8_t *)&sync, 4);
-                        }
-                        else if (d_ldpc_asm_size == 64)
-                        {
-                            const uint64_t sync = 0x034776c7272895b0;
-                            for (int i = 7; i >= 0; i--)
-                            {
-                                uint8_t v = (sync >> i * 8) & 0xFF;
-                                if (output_data_type == DATA_FILE)
-                                    data_out.write((char *)&v, 1);
-                                else
-                                    output_fifo->write((uint8_t *)&v, 1);
-                            }
-                        }
-
-                        if (output_data_type == DATA_FILE)
-                            data_out.write((char *)&deframer_buffer[i * (d_ldpc_codeword_size / 8)], (d_ldpc_frame_size - d_ldpc_asm_size) / 8);
-                        else
-                            output_fifo->write((uint8_t *)&deframer_buffer[i * (d_ldpc_codeword_size / 8)], (d_ldpc_frame_size - d_ldpc_asm_size) / 8);
-                    }
-                }
-
-                frames_in_ldpc_buffer = 0;
-            }
+                decode_buffered_frames(frames_in_ldpc_buffer);
 
             if (input_data_type == DATA_FILE)
                 progress = data_in.tellg();
@@ -256,6 +282,9 @@ namespace ccsds
                 logger->info("Progress " + std::to_string(round(((double)progress / (double)filesize) * 1000.0f) / 10.0f) + "%%, Lock : " + lock_state + (d_internal_stream ? (", Deframer : " + deframer_state) : ""));
             }
         }
+
+        if (frames_in_ldpc_buffer > 0)
+            decode_buffered_frames(frames_in_ldpc_buffer);
 
         if (output_data_type == DATA_FILE)
             data_out.close();

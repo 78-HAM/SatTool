@@ -3,6 +3,8 @@
 #include "core/backend.h"
 #include "frequency_input.h"
 #include "imgui/imgui_internal.h"
+#include <cstdint>
+#include <limits>
 
 namespace widgets
 {
@@ -30,7 +32,7 @@ namespace widgets
 							 ImVec2 &digit_size, ImVec2 &screen_pos, float &dot_width, float &rounding, bool top, bool allow_mousewheel)
 	{
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
-			change_by = -(*frequency_hz % (uint64_t)pow(10, i + 1));
+			change_by = -static_cast<int64_t>(*frequency_hz % (uint64_t)pow(10, i + 1));
 		ImGuiContext &g = *GImGui;
 		if (allow_mousewheel)
 			if (g.WheelingWindowReleaseTimer == 0.0f)
@@ -39,7 +41,7 @@ namespace widgets
 		{
 			// Handle Enter
 			if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
-				change_by = -(*frequency_hz % (uint64_t)pow(10, i + 1));
+				change_by = -static_cast<int64_t>(*frequency_hz % (uint64_t)pow(10, i + 1));
 
 			// Handle Arrow Keys
 			if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
@@ -223,15 +225,14 @@ namespace widgets
 		// Finish up
 		ImGui::SetCursorPosY(pos.y + digit_size.y + style.ItemSpacing.y);
 		ImGui::PopID();
-		if ((int64_t)(*frequency_hz) + change_by < 0 || *frequency_hz + change_by > 1e12)
-			change_by = 0;
-
-		if (change_by != 0)
-		{
-			*frequency_hz += change_by;
-			return true;
-		}
-		else
+		constexpr int64_t max_frequency = 1000000000000LL;
+		if (change_by == 0 || *frequency_hz > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
 			return false;
+		const int64_t current_frequency = static_cast<int64_t>(*frequency_hz);
+		if (change_by < -current_frequency || change_by > max_frequency - current_frequency)
+			return false;
+
+		*frequency_hz = static_cast<uint64_t>(current_frequency + change_by);
+		return true;
 	}
 }

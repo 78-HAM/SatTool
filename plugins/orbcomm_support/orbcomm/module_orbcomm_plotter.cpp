@@ -136,11 +136,15 @@ namespace orbcomm
 
         time_t lastTime = 0;
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)frm, 600);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)frm, 600);
 
@@ -179,9 +183,9 @@ namespace orbcomm
                         double Y = ((2.0 * y_raw * MAX_R_SAT) / VAL_20_BITS - MAX_R_SAT) / 1000.0;
                         double Z = ((2.0 * z_raw * MAX_R_SAT) / VAL_20_BITS - MAX_R_SAT) / 1000.0;
 
-                        double X_DOT = ((2.0 * x_raw2 * MAX_V_SAT) / VAL_20_BITS - MAX_R_SAT) / 1000.0;
-                        double Y_DOT = ((2.0 * y_raw2 * MAX_V_SAT) / VAL_20_BITS - MAX_R_SAT) / 1000.0;
-                        double Z_DOT = ((2.0 * z_raw2 * MAX_V_SAT) / VAL_20_BITS - MAX_R_SAT) / 1000.0;
+                        double X_DOT = ((2.0 * x_raw2 * MAX_V_SAT) / VAL_20_BITS - MAX_V_SAT) / 1000.0;
+                        double Y_DOT = ((2.0 * y_raw2 * MAX_V_SAT) / VAL_20_BITS - MAX_V_SAT) / 1000.0;
+                        double Z_DOT = ((2.0 * z_raw2 * MAX_V_SAT) / VAL_20_BITS - MAX_V_SAT) / 1000.0;
 
                         geodetic::geodetic_coords_t lla;
                         xyz2lla({X, Y, Z}, lla);

@@ -112,7 +112,7 @@ namespace dsp
             type = CF_32;
         else if (s == "cu8" || s == "u8")
             type = CU_8;
-        else if (s == "w16" || s == "wav")
+        else if (s == "w16" || s == "wav" || s == "wav16")
             type = WAV_16;
 #ifdef BUILD_ZIQ
         else if (s == "ziq")

@@ -20,6 +20,7 @@ namespace dvbs2
         dvbs2::S2Scrambling descrambler;
 
         int8_t *soft_slots_buffer;
+        dsp::RingBuffer<complex_t> constellation_samples;
 
         void work();
 
@@ -51,5 +52,7 @@ namespace dvbs2
     public:
         S2BBToSoft(std::shared_ptr<dsp::stream<complex_t>> input);
         ~S2BBToSoft();
+        int readConstellationFrame(complex_t *buffer, int size) { return constellation_samples.read(buffer, size); }
+        void stopConstellationReader() { constellation_samples.stopReader(); }
     };
 }

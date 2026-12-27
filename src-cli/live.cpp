@@ -1,3 +1,5 @@
+#include <cmath>
+#include "core/exception.h"
 #include "live.h"
 #include "common/dsp_source_sink/dsp_sample_source.h"
 #include "core/live_pipeline.h"
@@ -74,6 +76,7 @@ int main_live(int argc, char *argv[])
         catch (std::exception &e)
         {
             logger->error("Fatal error running pipeline/device : " + std::string(e.what()));
+            live_pipeline->stop();
             return 1;
         }
 
@@ -202,46 +205,67 @@ int main_live(int argc, char *argv[])
             catch (std::exception &e)
             {
                 logger->error("Fatal error running pipeline/device : " + std::string(e.what()));
+                if (splitter_vfo)
+                    splitter_vfo->stop();
+                source_ptr->stop();
                 return 1;
             }
 
             std::map<std::string, std::shared_ptr<satdump::LivePipeline>> all_pipelines;
             ctpl::thread_pool live_thread_pool(128);
 
-            for (auto cfg : multi_cfg.items())
+            auto stop_vfos = [&]()
             {
-                double vfrequency = cfg.value()["frequency"];
-                std::string vpipeline = cfg.value()["pipeline"];
-                nlohmann::json vparams = cfg.value()["parameters"];
+                for (auto &entry : all_pipelines)
+                    entry.second->stop();
+                splitter_vfo->stop();
+                source_ptr->stop();
+                for (const auto &entry : all_pipelines)
+                    splitter_vfo->del_vfo(entry.first);
+            };
 
-                double final_shift = double(frequency) - vfrequency;
-
-                if (abs(final_shift) > (samplerate / 2))
+            try
+            {
+                for (auto cfg : multi_cfg.items())
                 {
-                    logger->error("Frequency shift for VFO %s is outside of samplerate range!", cfg.key().c_str());
-                    exit(1);
+                    double vfrequency = cfg.value()["frequency"];
+                    std::string vpipeline = cfg.value()["pipeline"];
+                    nlohmann::json vparams = cfg.value()["parameters"];
+
+                    double final_shift = double(frequency) - vfrequency;
+
+                    if (!std::isfinite(final_shift) || std::abs(final_shift) > samplerate / 2.0)
+                        throw satdump_exception("Frequency shift for VFO " + cfg.key() + " is outside of samplerate range.");
+
+                    std::optional<satdump::Pipeline> pipeline = satdump::getPipelineFromName(vpipeline);
+                    if (!pipeline)
+                        throw satdump_exception("Pipeline " + vpipeline + " does not exist.");
+                    vparams["baseband_format"] = "cf32";
+                    vparams["buffer_size"] = dsp::STREAM_BUFFER_SIZE; // This is required, as we WILL go over the (usually) default 8192 size
+                    vparams["start_timestamp"] = (double)time(0);     // Some pipelines need this
+                    vparams["samplerate"] = samplerate;
+
+                    std::string path = output_file + "/" + cfg.key();
+                    if (!std::filesystem::exists(path))
+                        std::filesystem::create_directories(path);
+
+                    std::shared_ptr<satdump::LivePipeline> live_pipeline = std::make_shared<satdump::LivePipeline>(*pipeline, vparams, path);
+
+                    bool server_mode = vparams.contains("server_address") || vparams.contains("server_port");
+
+                    all_pipelines.emplace(cfg.key(), live_pipeline);
+                    splitter_vfo->add_vfo(cfg.key(), samplerate, final_shift);
+                    live_pipeline->start(splitter_vfo->get_vfo_output(cfg.key()), live_thread_pool, server_mode);
+                    splitter_vfo->set_vfo_enabled(cfg.key(), true);
+
+                    logger->info("Added VFO for " + cfg.key() + " at %f", final_shift);
                 }
-
-                std::optional<satdump::Pipeline> pipeline = satdump::getPipelineFromName(vpipeline);
-                vparams["baseband_format"] = "cf32";
-                vparams["buffer_size"] = dsp::STREAM_BUFFER_SIZE; // This is required, as we WILL go over the (usually) default 8192 size
-                vparams["start_timestamp"] = (double)time(0);     // Some pipelines need this
-                vparams["samplerate"] = samplerate;
-
-                std::string path = output_file + "/" + cfg.key();
-                if (!std::filesystem::exists(path))
-                    std::filesystem::create_directories(path);
-
-                std::shared_ptr<satdump::LivePipeline> live_pipeline = std::make_shared<satdump::LivePipeline>(pipeline.value(), vparams, path);
-
-                bool server_mode = vparams.contains("server_address") || vparams.contains("server_port");
-
-                splitter_vfo->add_vfo(cfg.key(), samplerate, final_shift);
-                live_pipeline->start(splitter_vfo->get_vfo_output(cfg.key()), live_thread_pool, server_mode);
-                splitter_vfo->set_vfo_enabled(cfg.key(), true);
-
-                all_pipelines.emplace(cfg.key(), live_pipeline);
-                logger->info("Added VFO for " + cfg.key() + " at %f", final_shift);
+            }
+            catch (const std::exception &e)
+            {
+                logger->error("Error starting VFO: %s", e.what());
+                stop_vfos();
+                return 1;
             }
 
             // If requested, boot up webserver
@@ -295,15 +319,7 @@ int main_live(int argc, char *argv[])
             if (parameters.contains("http_server"))
                 webserver::stop();
 
-            // Stop cleanly
-            source_ptr->stop();
-            splitter_vfo->stop();
-            for (auto &e : all_pipelines)
-            {
-                e.second->stop();
-                splitter_vfo->del_vfo(e.first);
-                logger->info("Stopped VFO " + e.first);
-            }
+            stop_vfos();
         }
         else
         {
@@ -370,6 +386,12 @@ int main_live(int argc, char *argv[])
             catch (std::exception &e)
             {
                 logger->error("Fatal error running pipeline/device : " + std::string(e.what()));
+                live_pipeline->stop();
+                if (fft)
+                    fft->stop();
+                if (splitter)
+                    splitter->stop();
+                source_ptr->stop();
                 return 1;
             }
 
@@ -432,18 +454,30 @@ int main_live(int argc, char *argv[])
                 {
                     std::optional<satdump::Pipeline> pipeline = satdump::getPipelineFromName(downlink_pipeline);
                     std::string input_file = live_pipeline->getOutputFiles().size() > 0 ? live_pipeline->getOutputFiles()[0] : (output_file + "/dataset.json");
-                    int start_level = pipeline->live_cfg.normal_live[pipeline->live_cfg.normal_live.size() - 1].first;
-                    std::string input_level = pipeline->steps[start_level].level_name;
-
-                    logger->critical(input_level);
-
-                    try
+                    if (!pipeline.has_value() || pipeline->live_cfg.normal_live.empty())
                     {
-                        pipeline.value().run(input_file, output_file, parameters, input_level);
+                        logger->error("Cannot finish processing because pipeline metadata is unavailable.");
                     }
-                    catch (std::exception &e)
+                    else
                     {
-                        logger->error("Fatal error running pipeline : " + std::string(e.what()));
+                        int start_level = pipeline->live_cfg.normal_live.back().first;
+                        if (start_level < 0 || start_level >= (int)pipeline->steps.size())
+                        {
+                            logger->error("Cannot finish processing because the pipeline level is invalid.");
+                        }
+                        else
+                        {
+                            std::string input_level = pipeline->steps[start_level].level_name;
+                            logger->critical(input_level);
+                            try
+                            {
+                                pipeline->run(input_file, output_file, parameters, input_level);
+                            }
+                            catch (std::exception &e)
+                            {
+                                logger->error("Fatal error running pipeline : " + std::string(e.what()));
+                            }
+                        }
                     }
                 }
             }

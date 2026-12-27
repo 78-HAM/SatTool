@@ -9,11 +9,15 @@ namespace dsp
 
     double hz_to_rad(double freq, double samplerate)
     {
+        if (samplerate == 0)
+            throw satdump_exception("Sample rate must be non-zero");
         return 2.0 * M_PI * (freq / samplerate);
     }
 
     double rad_to_hz(double rad, double samplerate)
     {
+        if (samplerate == 0)
+            throw satdump_exception("Sample rate must be non-zero");
         return (rad / (2.0 * M_PI)) * samplerate;
     }
 };

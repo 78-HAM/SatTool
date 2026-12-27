@@ -1,6 +1,7 @@
 #include "fft_pan.h"
 #include "logger.h"
 #include "common/dsp/window/window.h"
+#include <algorithm>
 
 namespace dsp
 {
@@ -17,18 +18,22 @@ namespace dsp
 
     void FFTPanBlock::set_fft_settings(int size, uint64_t samplerate, int rate)
     {
-        fft_mutex.lock();
+        if (size <= 0 || samplerate == 0)
+            throw satdump_exception("FFT size and samplerate must be positive");
+
+        std::lock_guard<std::mutex> lock(fft_mutex);
 
         if (rate < 1)
             rate = 1;
 
         fft_size = size;
+        this->output_stream = std::make_shared<dsp::stream<float>>(fft_size);
 
         if (fft_output_buffer != nullptr)
             destroy_fft();
 
         // Compute FFT settings
-        rbuffer_rate = (samplerate / rate);
+        rbuffer_rate = std::max<uint64_t>(1, samplerate / rate);
         rbuffer_size = std::min<int>(rbuffer_rate, fft_size);
         rbuffer_skip = rbuffer_rate - rbuffer_size;
         logger->trace("FFT Rate %d, Samplerate %d, Final Size %d, Skip %d", rbuffer_rate, samplerate, rbuffer_size, rbuffer_skip);
@@ -36,7 +41,7 @@ namespace dsp
         // Init taps, rectangular window
         fft_taps.resize(rbuffer_size);
         for (int i = 0; i < rbuffer_size; i++)
-            fft_taps[i] = window::nuttall(i, rbuffer_size - 1) * ((i % 2) ? 1.0f : -1.0f);
+            fft_taps[i] = rbuffer_size == 1 ? 1.0f : window::nuttall(i, rbuffer_size - 1) * ((i % 2) ? 1.0f : -1.0f);
 
         // Init FFTW
         fftw_in = (fftwf_complex *)fftwf_malloc(sizeof(fftwf_complex) * fft_size);
@@ -54,7 +59,6 @@ namespace dsp
         fft_reshape_buffer = create_volk_buffer<complex_t>(reshape_buffer_size);
         in_reshape_buffer = 0;
 
-        fft_mutex.unlock();
     }
 
     void FFTPanBlock::destroy_fft()
@@ -65,6 +69,12 @@ namespace dsp
         volk_free(fft_input_buffer);
         volk_free(fft_output_buffer);
         volk_free(fft_reshape_buffer);
+        fftw_in = nullptr;
+        fftw_out = nullptr;
+        fftw_plan = nullptr;
+        fft_input_buffer = nullptr;
+        fft_output_buffer = nullptr;
+        fft_reshape_buffer = nullptr;
     }
 
     void FFTPanBlock::work()
@@ -76,19 +86,28 @@ namespace dsp
             return;
         }
 
-        fft_mutex.lock();
+        std::lock_guard<std::mutex> lock(fft_mutex);
 
-        if (in_reshape_buffer + nsamples < reshape_buffer_size)
+        if (in_reshape_buffer + nsamples > reshape_buffer_size)
+        {
+            int new_size = std::max(reshape_buffer_size * 2, in_reshape_buffer + nsamples);
+            complex_t *new_buffer = create_volk_buffer<complex_t>(new_size);
+            memcpy(new_buffer, fft_reshape_buffer, in_reshape_buffer * sizeof(complex_t));
+            volk_free(fft_reshape_buffer);
+            fft_reshape_buffer = new_buffer;
+            reshape_buffer_size = new_size;
+        }
+        if (in_reshape_buffer + nsamples <= reshape_buffer_size)
         {
             memcpy(&fft_reshape_buffer[in_reshape_buffer], input_stream->readBuf, nsamples * sizeof(complex_t));
             in_reshape_buffer += nsamples;
         }
         input_stream->flush();
 
-        if (in_reshape_buffer > rbuffer_rate)
+        if (in_reshape_buffer >= rbuffer_rate)
         {
             int pos_in_buffer = 0;
-            while (in_reshape_buffer - pos_in_buffer > rbuffer_rate)
+            while (in_reshape_buffer - pos_in_buffer >= rbuffer_rate)
             {
                 memcpy(fft_input_buffer, &fft_reshape_buffer[pos_in_buffer], rbuffer_size * sizeof(complex_t));
                 pos_in_buffer += rbuffer_rate;
@@ -111,13 +130,10 @@ namespace dsp
                 on_fft(output_stream->writeBuf);
             }
 
-            if (pos_in_buffer < in_reshape_buffer)
-            {
-                memmove(fft_reshape_buffer, &fft_reshape_buffer[pos_in_buffer], (in_reshape_buffer - pos_in_buffer) * sizeof(complex_t));
-                in_reshape_buffer -= pos_in_buffer;
-            }
+            in_reshape_buffer -= pos_in_buffer;
+            if (in_reshape_buffer > 0)
+                memmove(fft_reshape_buffer, &fft_reshape_buffer[pos_in_buffer], in_reshape_buffer * sizeof(complex_t));
         }
 
-        fft_mutex.unlock();
     }
 }

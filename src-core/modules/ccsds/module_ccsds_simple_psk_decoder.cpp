@@ -77,7 +77,7 @@ namespace ccsds
 
         if (d_cadu_size % 8 != 0) // If this is not a perfect byte length match, pad the frames
         {
-            int pad = d_cadu_size % 8;
+            int pad = (8 - d_cadu_size % 8) % 8;
             deframer->CADU_PADDING = pad;
             deframer_qpsk->CADU_PADDING = pad;
             logger->info("Frames will be padded!");
@@ -138,28 +138,49 @@ namespace ccsds
 
         int8_t last_oqpsk2 = 0;
         int8_t last_q_oqpsk = 0; // For delaying OQPSK
+        int8_t pending_qpsk_sample = 0;
+        bool has_pending_qpsk_sample = false;
 
         while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
         {
             int frames = 0;
 
             // Read a buffer
-            soft_reader.readSoftSymbols(soft_buffer, d_buffer_size);
+            int symbols_read = soft_reader.readSoftSymbols(soft_buffer, d_buffer_size - (d_constellation == dsp::QPSK && has_pending_qpsk_sample ? 1 : 0));
+            if (symbols_read == 0)
+                break;
+
+            int symbol_count = symbols_read;
+            if (d_constellation == dsp::QPSK && has_pending_qpsk_sample)
+            {
+                memmove(&soft_buffer[1], soft_buffer, symbols_read);
+                soft_buffer[0] = pending_qpsk_sample;
+                symbol_count++;
+                has_pending_qpsk_sample = false;
+            }
+            if (d_constellation == dsp::QPSK && symbol_count % 2 != 0)
+            {
+                pending_qpsk_sample = soft_buffer[symbol_count - 1];
+                has_pending_qpsk_sample = true;
+                symbol_count--;
+            }
+            if (symbol_count == 0)
+                continue;
 
             if (d_constellation == dsp::BPSK)
             {
-                for (int i = 0; i < d_buffer_size; i++) // Convert BPSK to bits
+                for (int i = 0; i < symbol_count; i++) // Convert BPSK to bits
                     bits_out[i] = soft_buffer[i] > 0;
 
                 if (d_diff_decode) // Diff decoding if required
-                    diff.decode_bits(bits_out, d_buffer_size);
+                    diff.decode_bits(bits_out, symbol_count);
             }
             else if (d_constellation == dsp::QPSK)
             {
                 // OQPSK Delay
                 if (d_oqpsk_delay)
                 {
-                    for (int i = 0; i < d_buffer_size / 2; i++)
+                    for (int i = 0; i < symbol_count / 2; i++)
                     {
                         int8_t back = soft_buffer[i * 2 + 0];
                         soft_buffer[i * 2 + 0] = last_q_oqpsk;
@@ -168,34 +189,34 @@ namespace ccsds
                 }
 
                 if (d_qpsk_swapiq) // Swap IQ if required
-                    rotate_soft((int8_t *)soft_buffer, d_buffer_size, PHASE_0, true);
+                    rotate_soft((int8_t *)soft_buffer, symbol_count, PHASE_0, true);
 
                 if (d_diff_decode) // Diff decoding if required
                 {
-                    for (int i = 0; i < d_buffer_size / 2; i++) // Demod QPSK to bits
+                    for (int i = 0; i < symbol_count / 2; i++) // Demod QPSK to bits
                         qpsk_diff_buffer[i] = qpsk_const.soft_demod(&soft_buffer[i * 2]);
 
                     // Perform differential decoding. For now only QPSK with diff coding is supported.
-                    qpsk_diff.work(qpsk_diff_buffer, d_buffer_size / 2, bits_out);
+                    qpsk_diff.work(qpsk_diff_buffer, symbol_count / 2, bits_out);
                 }
                 else
                 {
                     if (!(d_oqpsk_method_2 || d_oqpsk_method_3)) // Normal QPSK case
                     {
                         // Run deframer on 0 deg const
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             uint8_t sym = qpsk_const.soft_demod(&soft_buffer[i * 2]);
                             bits_out[i * 2 + 0] = sym >> 1;
                             bits_out[i * 2 + 1] = sym & 1;
                         }
 
-                        frames += deframer_qpsk->work(bits_out, d_buffer_size, &frame_buffer[frames * d_cadu_bytes]);
+                        frames += deframer_qpsk->work(bits_out, symbol_count, &frame_buffer[frames * d_cadu_bytes]);
 
                         // Now shift by 90 degs and let the main one do its thing
-                        rotate_soft((int8_t *)soft_buffer, d_buffer_size, PHASE_90, false);
+                        rotate_soft((int8_t *)soft_buffer, symbol_count, PHASE_90, false);
 
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             uint8_t sym = qpsk_const.soft_demod(&soft_buffer[i * 2]);
                             bits_out[i * 2 + 0] = sym >> 1;
@@ -204,9 +225,9 @@ namespace ccsds
                     }
                     else if (!d_oqpsk_method_3) // Weird OQPSK case, where the demodulator can lock at an offset
                     {
-                        memcpy(soft_buffer2, soft_buffer, d_buffer_size);
+                        memcpy(soft_buffer2, soft_buffer, symbol_count);
 
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             int8_t back = soft_buffer2[i * 2 + 0];
                             soft_buffer2[i * 2 + 0] = last_oqpsk2;
@@ -214,19 +235,19 @@ namespace ccsds
                         }
 
                         // Run deframer on 0 deg const, shifted around
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             uint8_t sym = qpsk_const.soft_demod(&soft_buffer2[i * 2]);
                             bits_out[i * 2 + 0] = sym >> 1;
                             bits_out[i * 2 + 1] = sym & 1;
                         }
 
-                        frames += deframer_qpsk->work(bits_out, d_buffer_size, &frame_buffer[frames * d_cadu_bytes]);
+                        frames += deframer_qpsk->work(bits_out, symbol_count, &frame_buffer[frames * d_cadu_bytes]);
 
                         // Now shift by 90 degs and let the main one do its thing
-                        rotate_soft((int8_t *)soft_buffer, d_buffer_size, PHASE_90, false);
+                        rotate_soft((int8_t *)soft_buffer, symbol_count, PHASE_90, false);
 
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             uint8_t sym = qpsk_const.soft_demod(&soft_buffer[i * 2]);
                             bits_out[i * 2 + 0] = sym >> 1;
@@ -235,9 +256,9 @@ namespace ccsds
                     }
                     else // Weird OQPSK case, where the demodulator can lock at an offset
                     {
-                        memcpy(soft_buffer2, soft_buffer, d_buffer_size);
+                        memcpy(soft_buffer2, soft_buffer, symbol_count);
 
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             int8_t back = soft_buffer2[i * 2 + 0];
                             soft_buffer2[i * 2 + 0] = last_oqpsk2;
@@ -245,19 +266,19 @@ namespace ccsds
                         }
 
                         // Now shift by 90 degs and let the main one do its thing
-                        rotate_soft((int8_t *)soft_buffer2, d_buffer_size, PHASE_90, false);
+                        rotate_soft((int8_t *)soft_buffer2, symbol_count, PHASE_90, false);
 
                         // Run deframer on 0 deg const, shifted around
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             uint8_t sym = qpsk_const.soft_demod(&soft_buffer2[i * 2]);
                             bits_out[i * 2 + 0] = sym >> 1;
                             bits_out[i * 2 + 1] = sym & 1;
                         }
 
-                        frames += deframer_qpsk->work(bits_out, d_buffer_size, &frame_buffer[frames * d_cadu_bytes]);
+                        frames += deframer_qpsk->work(bits_out, symbol_count, &frame_buffer[frames * d_cadu_bytes]);
 
-                        for (int i = 0; i < d_buffer_size / 2; i++)
+                        for (int i = 0; i < symbol_count / 2; i++)
                         {
                             uint8_t sym = qpsk_const.soft_demod(&soft_buffer[i * 2]);
                             bits_out[i * 2 + 0] = sym >> 1;
@@ -268,8 +289,11 @@ namespace ccsds
             }
 
             // Run deframer
-            frames += deframer->work(bits_out, d_buffer_size, &frame_buffer[frames * d_cadu_bytes]);
+            frames += deframer->work(bits_out, symbol_count, &frame_buffer[frames * d_cadu_bytes]);
 
+            int rs_total_errors = 0;
+            int rs_codewords = 0;
+            bool rs_failed = false;
             for (int i = 0; i < frames; i++)
             {
                 uint8_t *cadu = &frame_buffer[i * d_cadu_bytes];
@@ -278,7 +302,17 @@ namespace ccsds
                     derand_ccsds(&cadu[d_derand_from], d_cadu_bytes - d_derand_from);
 
                 if (d_rs_interleaving_depth != 0) // RS Correction
+                {
                     reed_solomon->decode_interlaved(&cadu[4], d_rs_dualbasis, d_rs_interleaving_depth, errors);
+                    for (int codeword = 0; codeword < d_rs_interleaving_depth; codeword++)
+                    {
+                        if (errors[codeword] < 0)
+                            rs_failed = true;
+                        else
+                            rs_total_errors += errors[codeword];
+                        rs_codewords++;
+                    }
+                }
 
                 bool valid = true;
                 for (int i = 0; i < d_rs_interleaving_depth; i++)
@@ -303,8 +337,8 @@ namespace ccsds
 
             // Update module stats
             module_stats["deframer_lock"] = deframer->getState() == deframer->STATE_SYNCED || deframer_qpsk->getState() == deframer_qpsk->STATE_SYNCED;
-            if (d_rs_interleaving_depth != 0)
-                module_stats["rs_avg"] = (errors[0] + errors[1] + errors[2] + errors[3]) / 4;
+            if (d_rs_interleaving_depth > 0)
+                module_stats["rs_avg"] = rs_codewords > 0 && !rs_failed ? static_cast<double>(rs_total_errors) / rs_codewords : -1.0;
 
             if (time(NULL) % 10 == 0 && lastTime != time(NULL))
             {

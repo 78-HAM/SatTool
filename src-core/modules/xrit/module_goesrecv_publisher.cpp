@@ -59,9 +59,16 @@ namespace xrit
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)buffer, FRAME_SIZE);
+                if (data_in.gcount() != FRAME_SIZE)
+                    break;
+            }
             else
-                input_fifo->read((uint8_t *)buffer, FRAME_SIZE);
+            {
+                if (input_fifo->read((uint8_t *)buffer, FRAME_SIZE) <= 0)
+                    break;
+            }
 
             nng_send(sock, &buffer[4], 892, NNG_FLAG_NONBLOCK);
 

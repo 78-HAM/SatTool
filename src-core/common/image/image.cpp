@@ -3,6 +3,7 @@
 #include "core/exception.h"
 #include "meta.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace image
@@ -20,18 +21,32 @@ namespace image
     Image::Image(const Image &img)
     {
         // Copy contents of the image over
-        init(img.d_depth, img.d_width, img.d_height, img.d_channels);
-        memcpy(d_data, img.d_data, img.data_size * img.type_size);
+        if (img.d_data != nullptr)
+        {
+            init(img.d_depth, img.d_width, img.d_height, img.d_channels);
+            memcpy(d_data, img.d_data, img.data_size * img.type_size);
+        }
         copy_meta(img);
     }
 
     Image &Image::operator=(const Image &img)
     {
+        if (this == &img)
+            return *this;
         if (img.d_data != nullptr)
         {
             // Copy contents of the image over
             init(img.d_depth, img.d_width, img.d_height, img.d_channels);
             memcpy(d_data, img.d_data, img.data_size * img.type_size);
+        }
+        else
+        {
+            clear();
+            d_depth = d_maxv = 0;
+            d_width = d_height = 0;
+            d_channels = 0;
+            data_size = 0;
+            type_size = 0;
         }
         copy_meta(img);
         return *this;
@@ -162,7 +177,9 @@ namespace image
             memcpy((uint8_t *)d_data + type_size * d_width * d_height * 2, tmp.d_data, d_width * d_height * type_size);
 
             // Copy over RGBA
-            memcpy((uint8_t *)d_data + type_size * d_width * d_height * 3, (uint8_t *)tmp.d_data + d_width * d_height, d_width * d_height * type_size);
+            memcpy((uint8_t *)d_data + type_size * d_width * d_height * 3,
+                   (uint8_t *)tmp.d_data + type_size * d_width * d_height,
+                   d_width * d_height * type_size);
         }
         else if (d_channels == 3)
         {
@@ -222,6 +239,8 @@ namespace image
 
     void Image::crop(int x0, int y0, int x1, int y1)
     {
+        if (x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 > (int)d_width || y1 > (int)d_height)
+            throw satdump_exception("Invalid image crop bounds");
         int new_width = x1 - x0;
         int new_height = y1 - y0;
 
@@ -253,6 +272,8 @@ namespace image
 
     Image Image::crop_to(int x0, int y0, int x1, int y1)
     {
+        if (x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 > (int)d_width || y1 > (int)d_height)
+            throw satdump_exception("Invalid image crop bounds");
         int new_width = x1 - x0;
         int new_height = y1 - y0;
 
@@ -316,6 +337,8 @@ namespace image
 
     void Image::resize(int width, int height)
     {
+        if (width <= 0 || height <= 0 || d_width == 0 || d_height == 0)
+            throw satdump_exception("Image dimensions must be positive for resize");
         double x_scale = double(d_width) / double(width);
         double y_scale = double(d_height) / double(height);
 
@@ -339,6 +362,8 @@ namespace image
 
     Image Image::resize_to(int width, int height)
     {
+        if (width <= 0 || height <= 0 || d_width == 0 || d_height == 0)
+            throw satdump_exception("Image dimensions must be positive for resize");
         double x_scale = double(d_width) / double(width);
         double y_scale = double(d_height) / double(height);
 
@@ -363,10 +388,12 @@ namespace image
 
     void Image::resize_bilinear(int width, int height, bool text_mode)
     {
+        if (width <= 0 || height <= 0 || d_width == 0 || d_height == 0)
+            throw satdump_exception("Image dimensions must be positive for resize");
         int a = 0, b = 0, c = 0, d = 0, x = 0, y = 0;
         size_t index;
-        double x_scale = double(d_width - 1) / double(width);
-        double y_scale = double(d_height - 1) / double(height);
+        double x_scale = width > 1 ? double(d_width - 1) / double(width - 1) : 0.0;
+        double y_scale = height > 1 ? double(d_height - 1) / double(height - 1) : 0.0;
         float x_diff, y_diff, val;
 
         Image tmp = *this;
@@ -379,6 +406,7 @@ namespace image
             {
                 for (int j = 0; j < width; j++)
                 {
+                    a = b = c = d = 0;
                     x = (int)(x_scale * j);
                     y = (int)(y_scale * i);
 
@@ -411,6 +439,10 @@ namespace image
 
     int Image::get_pixel_bilinear(int cc, double rx, double ry)
     {
+        if (cc < 0 || cc >= d_channels || d_width == 0 || d_height == 0 || !std::isfinite(rx) || !std::isfinite(ry))
+            return 0;
+        rx = std::max(0.0, std::min(rx, double(d_width - 1)));
+        ry = std::max(0.0, std::min(ry, double(d_height - 1)));
         size_t x = (size_t)rx;
         size_t y = (size_t)ry;
 
@@ -424,13 +456,13 @@ namespace image
         float a_a = 1.0f, b_a = 1.0f, c_a = 1.0f, d_a = 1.0f;
 
         a = get(cc, index);
-        if (d_channels == 4 && cc != 3)
+        if (d_channels == 4 && cc != 3 && d_maxv != 0)
             a_a = (float)get(3, index) / (float)d_maxv;
 
         if (index + 1 < max_index)
         {
             b = get(cc, index + 1);
-            if (d_channels == 4 && cc != 3)
+            if (d_channels == 4 && cc != 3 && d_maxv != 0)
             {
                 b_a = (float)get(3, index + 1) / (float)d_maxv;
                 b = (float)b * b_a;
@@ -442,7 +474,7 @@ namespace image
         if (index + d_width < max_index)
         {
             c = get(cc, index + d_width);
-            if (d_channels == 4 && cc != 3)
+            if (d_channels == 4 && cc != 3 && d_maxv != 0)
             {
                 c_a = (float)get(3, index + d_width) / (float)d_maxv;
                 c = (float)c * c_a;
@@ -454,7 +486,7 @@ namespace image
         if (index + d_width + 1 < max_index)
         {
             d = get(cc, index + d_width + 1);
-            if (d_channels == 4 && cc != 3)
+            if (d_channels == 4 && cc != 3 && d_maxv != 0)
             {
                 d_a = (float)get(3, index + d_width + 1) / (float)d_maxv;
                 d = (float)d * d_a;
@@ -475,10 +507,11 @@ namespace image
                         d * (x_diff * y_diff));
         if (d_channels == 4 && cc != 3)
         {
-            ret = (float)ret / (a_a * (1 - x_diff) * (1 - y_diff) +
-                                b_a * (x_diff) * (1 - y_diff) +
-                                c_a * (y_diff) * (1 - x_diff) +
-                                d_a * (x_diff * y_diff));
+            float alpha = a_a * (1 - x_diff) * (1 - y_diff) +
+                          b_a * (x_diff) * (1 - y_diff) +
+                          c_a * (y_diff) * (1 - x_diff) +
+                          d_a * (x_diff * y_diff);
+            ret = alpha > 0.0f ? static_cast<int>(ret / alpha) : 0;
         }
 
         return ret;

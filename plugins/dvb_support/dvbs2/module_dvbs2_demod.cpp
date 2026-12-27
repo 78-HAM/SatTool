@@ -172,6 +172,11 @@ namespace dvb
             process_bch_th = std::thread(&DVBS2DemodModule::process_s2_bch, this);
 
         int dat_size = 0;
+        const int pilot_count = d_pilots ? dvbs2::s2_pilot_count(frame_slot_count) : 0;
+        const int payload_size = frame_slot_count * 90 + pilot_count * 36;
+        std::vector<complex_t> frame_samples(90 + payload_size);
+        std::vector<complex_t> data_samples(frame_slot_count * 90);
+        std::vector<complex_t> pilot_samples(pilot_count * 36);
         while (demod_should_run())
         {
             dat_size = s2_bb_to_soft->output_stream->read();
@@ -182,16 +187,36 @@ namespace dvb
                 continue;
             }
 
-            // Push into constellation
-            constellation_s2.pushComplexPL(&s2_pll->output_stream->readBuf[0], 90);
-            constellation_s2.pushComplexSlots(&s2_pll->output_stream->readBuf[90], frame_slot_count * 90);
+            if (s2_bb_to_soft->readConstellationFrame(frame_samples.data(), frame_samples.size()) < 0)
+            {
+                s2_bb_to_soft->output_stream->flush();
+                break;
+            }
 
-            // Estimate SNR over slots
-            snr_estimator.update(&s2_pll->output_stream->readBuf[90], frame_slot_count * 90);
-            snr = snr_estimator.snr();
+            constellation_s2.pushComplexPL(frame_samples.data(), 90);
+            int data_count = 0;
+            int pilot_sample_count = 0;
+            for (int i = 0; i < payload_size; i++)
+            {
+                if (d_pilots && i >= 16 * 90 && (i - 16 * 90) % 1476 < 36)
+                    pilot_samples[pilot_sample_count++] = frame_samples[90 + i];
+                else
+                    data_samples[data_count++] = frame_samples[90 + i];
+            }
 
-            if (snr > peak_snr)
-                peak_snr = snr;
+            constellation_s2.pushComplexSlots(data_samples.data(), data_count);
+            if (pilot_sample_count > 0)
+                constellation_s2.pushComplexPilots(pilot_samples.data(), pilot_sample_count);
+
+            if (s2_constel_obj_type == dsp::APSK16 || s2_constel_obj_type == dsp::APSK32)
+            {
+                snr = s2_pll->constellation->estimate_snr(data_samples.data(), data_count);
+                if (snr > peak_snr)
+                    peak_snr = snr;
+                snr_plot.record(snr, data_count);
+            }
+            else
+                updateSNR(data_samples.data(), data_count);
 
             // Get freq
             display_freq = dsp::rad_to_hz(current_freq / final_sps, final_samplerate);
@@ -328,6 +353,7 @@ namespace dvb
         pl_sync->stop();
         s2_pll->stop();
         s2_bb_to_soft->stop();
+        s2_bb_to_soft->stopConstellationReader();
         s2_bb_to_soft->output_stream->stopReader();
         ring_buffer->stopWriter();
         ring_buffer->stopReader();

@@ -27,6 +27,11 @@ namespace ziq2
         uint32_t pkt_size;
         uint8_t pkt_type;
     } __attribute__((packed));
+    struct ziq2_iq_pkt_hdr_t
+    {
+        uint8_t bit_depth;
+        float scale;
+    } __attribute__((packed));
 #ifdef _WIN32
 #pragma pack(pop)
 #endif

@@ -147,10 +147,12 @@ namespace meteor
                 std::vector<double> timestamps;
 
                 time_t lastTime = 0;
-                while (!data_in.eof())
+                while (data_in.good())
                 {
                     // Read buffer
                     data_in.read((char *)&frame, 380);
+                    if (!data_in)
+                        break;
 
                     {
                         int counter = frame[4];
@@ -276,10 +278,12 @@ namespace meteor
                 std::vector<double> timestamps;
 
                 time_t lastTime = 0;
-                while (!data_in.eof())
+                while (data_in.good())
                 {
                     // Read buffer
                     data_in.read((char *)&frame, 15040 * 4);
+                    if (!data_in)
+                        break;
 
                     for (int f = 0; f < 2; f++)
                     {

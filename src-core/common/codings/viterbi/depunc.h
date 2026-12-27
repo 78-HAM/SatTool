@@ -54,6 +54,8 @@ namespace viterbi
             {
                 changing_shift = shift;
                 is_first = shift > 2;
+                got_extra = false;
+                buf = 128;
             }
 
             int depunc_cont(uint8_t *in, uint8_t *out, int size)
@@ -139,6 +141,8 @@ namespace viterbi
             {
                 changing_shift = shift;
                 is_first = shift > 3;
+                got_extra = false;
+                buf = 128;
             }
 
             int depunc_cont(uint8_t *in, uint8_t *out, int size)
@@ -239,6 +243,8 @@ namespace viterbi
             {
                 changing_shift = shift;
                 is_first = shift > 5;
+                got_extra = false;
+                buf = 128;
             }
 
             int depunc_cont(uint8_t *in, uint8_t *out, int size)
@@ -359,6 +365,8 @@ namespace viterbi
             {
                 changing_shift = shift;
                 is_first = shift > 7;
+                got_extra = false;
+                buf = 128;
             }
 
             int depunc_cont(uint8_t *in, uint8_t *out, int size)

@@ -37,10 +37,12 @@ namespace cloudsat
 
             logger->info("Demultiplexing and deframing...");
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)buffer, 402);
+                if (!data_in)
+                    break;
 
                 reader.work(buffer);
 

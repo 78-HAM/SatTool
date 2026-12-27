@@ -48,10 +48,12 @@ namespace jpss
 
             std::vector<uint8_t> jpss_scids;
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, npp_mode ? 1024 : 1279);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_aos::VCDU vcdu = ccsds::ccsds_aos::parseVCDU(cadu);

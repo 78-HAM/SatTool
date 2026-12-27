@@ -14,6 +14,7 @@ namespace satdump
 
     private:
         std::vector<std::future<void>> module_futs;
+        size_t initialized_modules = 0;
 
         void prepare_modules(std::vector<std::pair<int, int>> mods);
         void prepare_module(std::string id);

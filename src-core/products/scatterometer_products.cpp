@@ -40,6 +40,8 @@ namespace satdump
             return image::Image();
 
         int img_width = scat_data[0].size();
+        if (img_width == 0 || cfg.max == 0)
+            return image::Image();
         int img_height = scat_data.size();
 
         image::Image img(16, img_width, img_height, 1);
@@ -60,7 +62,7 @@ namespace satdump
             }
 
             if (progress != nullptr)
-                *progress = y / img_height;
+                *progress = static_cast<float>(y + 1) / img_height;
         }
 
         return img;
@@ -156,20 +158,20 @@ namespace satdump
                             continue;
 
                         projector1.forward(lon, lat, x2, y2);
-                        if (x2 != -1 || y2 != -1)
+                        if (x2 >= 0 && y2 >= 0 && x2 < (int)result1.output_image.width() && y2 < (int)result1.output_image.height())
                             for (int c = 0; c < result1.output_image.channels(); c++)
                                 if (result1.output_image.get(3, y2 * result1.output_image.width() + x2))
                                     final_img.set(c, y * final_img.width() + x, result1.output_image.get(c, y2 * result1.output_image.width() + x2));
 
                         projector2.forward(lon, lat, x2, y2);
-                        if (x2 != -1 || y2 != -1)
+                        if (x2 >= 0 && y2 >= 0 && x2 < (int)result2.output_image.width() && y2 < (int)result2.output_image.height())
                             for (int c = 0; c < result2.output_image.channels(); c++)
                                 if (result2.output_image.get(3, y2 * result2.output_image.width() + x2))
                                     final_img.set(c, y * final_img.width() + x, result2.output_image.get(c, y2 * result2.output_image.width() + x2));
                     }
 
-                    if (progress != nullptr)
-                        *progress = x / final_img.height();
+                    if (progress != nullptr && final_img.width() > 0)
+                        *progress = static_cast<float>(x + 1) / final_img.width();
                 }
             }
 

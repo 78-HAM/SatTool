@@ -13,17 +13,7 @@ namespace dvbs2
 
         if (pilots)
         {
-            int raw_size = (raw_frame_size - 90) / 90;
-            int pilot_cnt = 1;
-            raw_size -= 16; // First pilot is 16 slots after the SOF
-
-            while (raw_size > 16)
-            {
-                raw_size -= 16; // The rest is 32 symbols further
-                pilot_cnt++;
-            }
-
-            raw_frame_size += pilot_cnt * 36;
+            raw_frame_size += s2_pilot_count(slot_number) * 36;
 
             logger->info("Pilots size (PLSYNC) : %d", raw_frame_size);
         }

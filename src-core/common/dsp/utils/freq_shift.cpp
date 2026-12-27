@@ -36,10 +36,10 @@ namespace dsp
 
     void FreqShiftBlock::set_freq(double samplerate, double shift)
     {
-        mtx.lock();
+        const double phase_step = hz_to_rad(shift, samplerate);
+        std::lock_guard<std::mutex> lock(mtx);
         phase = complex_t(1, 0);
-        phase_delta = complex_t(cos(hz_to_rad(shift, samplerate)), sin(hz_to_rad(shift, samplerate)));
-        mtx.unlock();
+        phase_delta = complex_t(cos(phase_step), sin(phase_step));
     }
 
     void FreqShiftBlock::set_freq_raw(double freq)

@@ -104,6 +104,22 @@ int main_record(int argc, char *argv[])
         return 1;
     }
 
+    if (!parameters.contains("baseband_format"))
+    {
+        logger->error("baseband_format flag is required!");
+        return 1;
+    }
+
+    dsp::BasebandType baseband_type = parameters["baseband_format"].get<std::string>();
+
+#if defined(BUILD_ZIQ) || defined(BUILD_ZIQ2)
+    if (parameters.contains("ziq_depth"))
+        baseband_type.ziq_depth = parameters["ziq_depth"].get<int>();
+
+    if (parameters["baseband_format"].get<std::string>() == "ziq")
+        logger->info("Using ZIQ Depth %d", baseband_type.ziq_depth);
+#endif
+
     // Init source
     std::shared_ptr<dsp::DSPSampleSource> source_ptr = getSourceFromDescriptor(selected_src);
     source_ptr->open();
@@ -124,6 +140,7 @@ int main_record(int argc, char *argv[])
     catch (std::exception &e)
     {
         logger->error("Fatal error starting device : " + std::string(e.what()));
+        source_ptr->stop();
         return 1;
     }
 
@@ -144,7 +161,7 @@ int main_record(int argc, char *argv[])
         fft_size = parameters.contains("fft_size") ? parameters["fft_size"].get<int>() : 512;
         int fft_rate = parameters.contains("fft_rate") ? parameters["fft_rate"].get<int>() : 30;
 
-        splitter = std::make_unique<dsp::SplitterBlock>(source_ptr->output_stream);
+        splitter = std::make_unique<dsp::SplitterBlock>(final_stream);
         splitter->add_output("fft");
         splitter->set_enabled("fft", true);
         final_stream = splitter->output_stream;
@@ -174,25 +191,20 @@ int main_record(int argc, char *argv[])
         webserver_already_set = true;
     }
 
-    if (!parameters.contains("baseband_format"))
+    file_sink->set_output_sample_type(baseband_type);
+    if (file_sink->start_recording(output_file, samplerate / decimation).empty())
     {
-        logger->error("baseband_format flag is required!");
+        final_stream->stopWriter();
+        if (fft)
+            fft->stop();
+        if (splitter)
+            splitter->stop();
+        if (decim)
+            decim->stop();
+        source_ptr->stop();
         return 1;
     }
-
-    dsp::BasebandType baseband_type = parameters["baseband_format"].get<std::string>();
-
-#if defined(BUILD_ZIQ) || defined(BUILD_ZIQ2)
-    if (parameters.contains("ziq_depth"))
-        baseband_type.ziq_depth = parameters["ziq_depth"].get<int>();
-
-    if (parameters["baseband_format"].get<std::string>() == "ziq")
-        logger->info("Using ZIQ Depth %d", baseband_type.ziq_depth);
-#endif
-
-    file_sink->set_output_sample_type(baseband_type);
     file_sink->start();
-    file_sink->start_recording(output_file, samplerate / decimation);
 
     // If requested, boot up webserver
     if (parameters.contains("http_server"))
@@ -257,6 +269,8 @@ int main_record(int argc, char *argv[])
         fft->stop();
     }
     file_sink->stop();
+    if (decim)
+        decim->stop();
 
     if (parameters.contains("http_server"))
         webserver::stop();

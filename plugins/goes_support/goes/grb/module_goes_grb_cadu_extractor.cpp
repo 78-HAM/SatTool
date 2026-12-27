@@ -59,11 +59,15 @@ namespace goes
 
             std::vector<uint8_t> caduVector;
 
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)bb_buffer, BBFRAME_SIZE);
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)bb_buffer, BBFRAME_SIZE);
 

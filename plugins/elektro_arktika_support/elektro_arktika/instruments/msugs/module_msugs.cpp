@@ -40,10 +40,12 @@ namespace elektro_arktika
 
             int offset = d_parameters["msugs_offset"].get<int>();
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)cadu, 1024);
+                if (!data_in)
+                    break;
 
                 int vcid = (cadu[5] >> 1) & 7;
                 int vcid_2 = (cadu[11] >> 1) & 7;

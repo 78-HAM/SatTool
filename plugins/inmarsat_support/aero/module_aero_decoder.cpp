@@ -147,11 +147,15 @@ namespace inmarsat
                 depunc_out = new uint8_t[d_aero_info_size];
 
             time_t lastTime = 0;
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 // Read a buffer
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)soft_buffer, d_aero_total_frm_size);
+                    if (!data_in)
+                        break;
+                }
                 else
                     input_fifo->read((uint8_t *)soft_buffer, d_aero_total_frm_size);
 
@@ -164,7 +168,11 @@ namespace inmarsat
                     memmove(soft_buffer, &soft_buffer[pos], d_aero_total_frm_size - pos);
 
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)&soft_buffer[d_aero_total_frm_size - pos], pos);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)&soft_buffer[d_aero_total_frm_size - pos], pos);
                 }

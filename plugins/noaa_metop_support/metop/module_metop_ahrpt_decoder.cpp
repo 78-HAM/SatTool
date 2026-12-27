@@ -59,11 +59,15 @@ namespace metop
 
         int noSyncsRuns = 0;
 
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
             // Read a buffer
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)soft_buffer, BUFFER_SIZE);
+                if (!data_in)
+                    break;
+            }
             else
                 input_fifo->read((uint8_t *)soft_buffer, BUFFER_SIZE);
 

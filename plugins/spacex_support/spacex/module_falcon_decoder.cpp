@@ -83,10 +83,12 @@ namespace spacex
         uint64_t gps_date_num;
 #endif
 
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read buffer
             data_in.read((char *)cadu, FALCON_CADU_FRAME_SIZE);
+            if (!data_in)
+                break;
 
             std::vector<SpaceXPacket> frames = demux.work(cadu);
 

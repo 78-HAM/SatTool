@@ -1,9 +1,12 @@
 #include "module_bw3_decoder.h"
+#include <algorithm>
 #include <fstream>
+#include <iterator>
 #include "logger.h"
 #include <filesystem>
 #include "imgui/imgui.h"
 #include "common/utils.h"
+#include "core/exception.h"
 
 namespace bluewalker3
 {
@@ -11,6 +14,8 @@ namespace bluewalker3
                                                                                                                           d_cadu_size(parameters["cadu_size"].get<int>()),
                                                                                                                           d_payload_size(parameters["payload_size"].get<int>())
     {
+        if (d_cadu_size < 21 || d_payload_size < 0 || d_payload_size > d_cadu_size - 21)
+            throw satdump_exception("Invalid BlueWalker-3 CADU or payload size");
     }
 
     void BW3DecoderModule::process()
@@ -30,10 +35,12 @@ namespace bluewalker3
         std::vector<uint8_t> wip_pkt;
         std::vector<uint8_t> wip_pictures_stream;
 
-        while (!data_in.eof())
+        while (data_in.good())
         {
             // Read buffer
             data_in.read((char *)buffer, d_cadu_size);
+            if (data_in.gcount() != d_cadu_size)
+                break;
 
             uint8_t frame_type = buffer[5];
 
@@ -53,9 +60,8 @@ namespace bluewalker3
                 else if (ptr < d_payload_size)
                 {
                     wip_pkt.insert(wip_pkt.end(), &buffer[21], &buffer[21 + ptr]);
-                    wip_pkt.erase(wip_pkt.begin(), wip_pkt.begin() + 8);
-
-                    wip_pictures_stream.insert(wip_pictures_stream.end(), wip_pkt.begin(), wip_pkt.end());
+                    if (wip_pkt.size() >= 8)
+                        wip_pictures_stream.insert(wip_pictures_stream.end(), wip_pkt.begin() + 8, wip_pkt.end());
 
                     wip_pkt.clear();
                     wip_pkt.insert(wip_pkt.end(), &buffer[21 + ptr], &buffer[21 + d_payload_size]);
@@ -74,41 +80,17 @@ namespace bluewalker3
         delete[] buffer;
         data_in.close();
 
-        uint8_t sliding_header[4] = {0, 0, 0, 0};
-        std::vector<uint8_t> wip_until_hdr;
+        const uint8_t jpeg_header[] = {0xff, 0xd8, 0xff, 0xe0};
         int img_cnt = 1;
 
-        for (uint8_t b : wip_pictures_stream)
+        auto image_start = std::search(wip_pictures_stream.begin(), wip_pictures_stream.end(), std::begin(jpeg_header), std::end(jpeg_header));
+        while (image_start != wip_pictures_stream.end())
         {
-            sliding_header[0] = sliding_header[1];
-            sliding_header[1] = sliding_header[2];
-            sliding_header[2] = sliding_header[3];
-            sliding_header[3] = b;
-
-            wip_until_hdr.push_back(b);
-
-            if (sliding_header[0] == 0xFF && sliding_header[1] == 0xD8 && sliding_header[2] == 0xFF && sliding_header[3] == 0xE0)
-            {
-                logger->info("Writing image %d", img_cnt);
-                std::ofstream raw_img(directory + "BlueWaker3_Cam_" + std::to_string(img_cnt++) + ".jpg", std::ios::binary);
-                raw_img.put(0xFF);
-                raw_img.put(0xD8);
-                raw_img.put(0xFF);
-                raw_img.write((char *)wip_until_hdr.data(), wip_until_hdr.size());
-                raw_img.close();
-                wip_until_hdr.clear();
-            }
-        }
-
-        if (wip_until_hdr.size() > 0)
-        {
+            auto next_image = std::search(image_start + sizeof(jpeg_header), wip_pictures_stream.end(), std::begin(jpeg_header), std::end(jpeg_header));
             logger->info("Writing image %d", img_cnt);
             std::ofstream raw_img(directory + "BlueWaker3_Cam_" + std::to_string(img_cnt++) + ".jpg", std::ios::binary);
-            raw_img.put(0xFF);
-            raw_img.put(0xD8);
-            raw_img.put(0xFF);
-            raw_img.write((char *)wip_until_hdr.data(), wip_until_hdr.size());
-            raw_img.close();
+            raw_img.write(reinterpret_cast<const char *>(&*image_start), next_image - image_start);
+            image_start = next_image;
         }
     }
 

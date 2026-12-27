@@ -27,9 +27,18 @@ namespace goes
 
         void SegmentedLRITImageDecoder::pushSegment(uint8_t *data, size_t this_size, int segc)
         {
-            if (segc >= seg_count || segc < 0)
+            if (segc >= seg_count || segc < 0 || data == nullptr || this_size == 0 || seg_size <= 0)
                 return;
-            std::memcpy((uint8_t*)image->raw_data() + seg_size * segc, data, this_size); // IMGTODO, maybe check 8-bits?
+            const size_t segment_size = static_cast<size_t>(seg_size);
+            const size_t segment_index = static_cast<size_t>(segc);
+            const size_t image_size = image->size();
+            if (this_size > segment_size || segment_index >= image_size / segment_size)
+                return;
+
+            const size_t offset = segment_size * segment_index;
+            if (this_size > image_size - offset)
+                return;
+            std::memcpy((uint8_t*)image->raw_data() + offset, data, this_size); // IMGTODO, maybe check 8-bits?
             segments_done.get()[segc] = true;
         }
 

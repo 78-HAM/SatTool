@@ -40,7 +40,7 @@ namespace viterbi
         phase_t d_phase;        // Phase the decoder locked onto
         int d_shift;            // Shift the decoder locked onto
         int d_invalid = 0;      // Number of invalid BER tests
-        float d_bers[2][12][2]; // BERs of all branches
+        float d_bers[2][16][4]; // BER by IQ swap, puncturing shift, and phase
         float d_ber;            // Main ber in LOCKED state
 
         // BER Testing
@@ -64,8 +64,6 @@ namespace viterbi
 
         // Calculate BER between 2 buffers
         float get_ber(uint8_t *raw, uint8_t *rencoded, int len, float ratio);
-
-        int test_bit_len = 0;
 
     public:
         Viterbi_Depunc(std::shared_ptr<puncturing::GenericDepunc> depunc, float ber_threshold, int max_outsync, int buffer_size, std::vector<phase_t> phases = {PHASE_0, PHASE_90, PHASE_180, PHASE_270}, bool check_iq_swap = false);

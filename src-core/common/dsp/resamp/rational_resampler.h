@@ -14,11 +14,13 @@ namespace dsp
         int d_interpolation;
         int d_decimation;
         int d_ctr;
+        int output_capacity = 0;
+        std::mutex ratio_mutex;
 
         int inc = 0, outc = 0;
 
         // Buffer
-        T *buffer;
+        T *buffer = nullptr;
 
         // Taps
         PolyphaseBank pfb;

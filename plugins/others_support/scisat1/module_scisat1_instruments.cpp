@@ -41,10 +41,12 @@ namespace scisat1
             // dataset.satellite_name = "PROBA-1";
             // dataset.timestamp = time(0); // avg_overflowless(avhrr_reader.timestamps);
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1199);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_tm::VCDU vcdu = ccsds::ccsds_tm::parseVCDU(cadu);

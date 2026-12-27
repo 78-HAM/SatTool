@@ -49,20 +49,31 @@ int main_offline(int argc, char *argv[])
     // Get pipeline
     std::optional<satdump::Pipeline> pipeline = satdump::getPipelineFromName(downlink_pipeline);
 
-    if (pipeline.has_value())
+    if (!pipeline.has_value())
     {
-      //  try
+        logger->critical("Pipeline " + downlink_pipeline + " does not exist!");
+        return 1;
+    }
+
+    try
+    {
+        if (!std::filesystem::exists(input_file))
         {
-            pipeline.value().run(input_file, output_file, parameters, input_level);
-        }
-    //    catch (std::exception &e)
-        {
-     //       logger->error("Fatal error running pipeline : " + std::string(e.what()));
+            logger->error("Input file " + input_file + " does not exist!");
             return 1;
         }
+        pipeline->run(input_file, output_file, parameters, input_level);
     }
-    else
-        logger->critical("Pipeline " + downlink_pipeline + " does not exist!");
+    catch (const std::exception &e)
+    {
+        logger->error("Fatal error running pipeline : " + std::string(e.what()));
+        return 1;
+    }
+    catch (...)
+    {
+        logger->error("Fatal error running pipeline.");
+        return 1;
+    }
 
     return 0;
 }

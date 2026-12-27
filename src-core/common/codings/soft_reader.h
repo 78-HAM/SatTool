@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/module.h"
+#include <cstring>
 
 class SoftSymbolReader
 {
@@ -11,15 +12,20 @@ private:
     bool convert_from_hard = false;
 
     int tmp_hard_buff_pos = 0;
+    int tmp_hard_buff_size = 0;
     uint8_t *tmp_hard_buff;
 
-    void readMore()
+    int readMore()
     {
         if (input_data_type == DATA_FILE)
+        {
             data_in.read((char *)tmp_hard_buff, 1024);
+            tmp_hard_buff_size = static_cast<int>(data_in.gcount());
+        }
         else
-            input_fifo->read((uint8_t *)tmp_hard_buff, 1024);
+            tmp_hard_buff_size = input_fifo->read((uint8_t *)tmp_hard_buff, 1024);
         tmp_hard_buff_pos = 0;
+        return tmp_hard_buff_size;
     }
 
 public:
@@ -42,25 +48,36 @@ public:
             delete[] tmp_hard_buff;
     }
 
-    inline void readSoftSymbols(int8_t *buffer, int length)
+    inline int readSoftSymbols(int8_t *buffer, int length)
     {
+        int symbols_read = 0;
         if (convert_from_hard)
         {
-            for (int i = 0; i < length; i++)
+            while (symbols_read < length)
             {
+                if (tmp_hard_buff_pos >= tmp_hard_buff_size * 8 && readMore() <= 0)
+                    break;
+
                 uint8_t bit = (tmp_hard_buff[tmp_hard_buff_pos / 8] >> (7 - (tmp_hard_buff_pos % 8))) & 1;
-                buffer[i] = bit ? 70 : -70;
+                buffer[symbols_read++] = bit ? 70 : -70;
                 tmp_hard_buff_pos++;
-                if (tmp_hard_buff_pos == 1024 * 8)
-                    readMore();
             }
         }
         else
         {
             if (input_data_type == DATA_FILE)
+            {
                 data_in.read((char *)buffer, length);
+                symbols_read = static_cast<int>(data_in.gcount());
+            }
             else
-                input_fifo->read((uint8_t *)buffer, length);
+                symbols_read = input_fifo->read((uint8_t *)buffer, length);
         }
+
+        if (symbols_read < 0)
+            symbols_read = 0;
+        if (symbols_read < length)
+            memset(buffer + symbols_read, 0, (length - symbols_read) * sizeof(int8_t));
+        return symbols_read;
     }
 };

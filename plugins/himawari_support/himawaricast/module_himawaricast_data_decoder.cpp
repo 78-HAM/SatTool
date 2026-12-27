@@ -93,13 +93,17 @@ namespace himawari
             if (!std::filesystem::exists(directory + "/IMAGES/Unknown"))
                 std::filesystem::create_directories(directory + "/IMAGES/Unknown");
 
-            while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+            while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
             {
                 if (ts_input)
                 {
                     // Read buffer
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)mpeg_ts_all, 188);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)mpeg_ts_all, 188);
                     ts_cnt = 1;
@@ -108,7 +112,11 @@ namespace himawari
                 {
                     // Read buffer
                     if (input_data_type == DATA_FILE)
+                    {
                         data_in.read((char *)bb_frame, 38688 / 8);
+                        if (!data_in)
+                            break;
+                    }
                     else
                         input_fifo->read((uint8_t *)bb_frame, 38688 / 8);
                     ts_cnt = ts_extractor.work(bb_frame, 1, mpeg_ts_all, 188 * 1000);

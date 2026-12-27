@@ -44,10 +44,12 @@ namespace aim
             cips_readers[2].init(340, 170);
             cips_readers[3].init(170, 340);
 
-            while (!data_in.eof())
+            while (data_in.good())
             {
                 // Read buffer
                 data_in.read((char *)&cadu, 1244);
+                if (!data_in)
+                    break;
 
                 // Parse this transport frame
                 ccsds::ccsds_tm::VCDU vcdu = ccsds::ccsds_tm::parseVCDU(cadu);

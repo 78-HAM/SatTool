@@ -187,18 +187,30 @@ namespace meteor
             convert_from_hard = d_parameters["hard_symbols"];
 
         time_t lastTime = 0;
-        while (input_data_type == DATA_FILE ? !data_in.eof() : input_active.load())
+        int8_t pending_qpsk_sample = 0;
+        bool has_pending_qpsk_sample = false;
+        while (input_data_type == DATA_FILE ? data_in.good() : input_active.load())
         {
+            int bit_count = BUFFER_SIZE;
             // Read a buffer
             if (convert_from_hard)
             {
+                int bytes_read = 0;
                 if (input_data_type == DATA_FILE)
+                {
                     data_in.read((char *)soft_buffer, BUFFER_SIZE / 8);
+                    bytes_read = static_cast<int>(data_in.gcount());
+                    if (bytes_read <= 0)
+                        break;
+                }
                 else
-                    input_fifo->read((uint8_t *)soft_buffer, BUFFER_SIZE / 8);
+                    bytes_read = input_fifo->read((uint8_t *)soft_buffer, BUFFER_SIZE / 8);
+
+                if (bytes_read <= 0)
+                    break;
 
                 int bit2pos = 0;
-                for (int i = 0; i < BUFFER_SIZE / 8; i++)
+                for (int i = 0; i < bytes_read; i++)
                 {
                     for (int x = 6; x >= 0; x -= 2)
                     {
@@ -206,28 +218,50 @@ namespace meteor
                                                 ((((uint8_t *)soft_buffer)[i] >> (x + 0)) & 1);
                     }
                 }
+                bit_count = bytes_read * 8;
             }
             else
             {
-                soft_reader.readSoftSymbols(soft_buffer, BUFFER_SIZE);
+                int symbols_read = soft_reader.readSoftSymbols(soft_buffer, BUFFER_SIZE - (has_pending_qpsk_sample ? 1 : 0));
+                if (symbols_read == 0)
+                    break;
 
-                for (int i = 0; i < BUFFER_SIZE / 2; i++)
+                int symbol_count = symbols_read;
+                if (has_pending_qpsk_sample)
+                {
+                    memmove(&soft_buffer[1], soft_buffer, symbols_read);
+                    soft_buffer[0] = pending_qpsk_sample;
+                    symbol_count++;
+                    has_pending_qpsk_sample = false;
+                }
+                if (symbol_count % 2 != 0)
+                {
+                    pending_qpsk_sample = soft_buffer[symbol_count - 1];
+                    has_pending_qpsk_sample = true;
+                    symbol_count--;
+                }
+                if (symbol_count == 0)
+                    continue;
+
+                bit_count = symbol_count;
+
+                for (int i = 0; i < symbol_count / 2; i++)
                     bit_buffer[i] = (soft_buffer[i * 2 + 0] >= 0) << 1 | (soft_buffer[i * 2 + 1] >= 0);
             }
 
-            diff.work(bit_buffer, BUFFER_SIZE / 2, bit_buffer_2);
+            diff.work(bit_buffer, bit_count / 2, bit_buffer_2);
 
             // #pragma omp parallel sections num_threads(2)
             {
                 // #pragma omp section
                 {
-                    for (int i = 0; i < BUFFER_SIZE / 2; i++)
+                    for (int i = 0; i < bit_count / 2; i++)
                     {
                         diff_buffer_1[i * 2 + 0] = bit_buffer_2[i * 2 + 0];
                         diff_buffer_1[i * 2 + 1] = !bit_buffer_2[i * 2 + 1];
                     }
 
-                    int nbytes_1 = repack_1.work(diff_buffer_1, BUFFER_SIZE, diff_buffer_1);
+                    int nbytes_1 = repack_1.work(diff_buffer_1, bit_count, diff_buffer_1);
                     int nfrm_1 = recorder_deframer_1.work(diff_buffer_1, nbytes_1, rfrm_buffer_1);
                     reorgFrames(rfrm_buffer_1, nfrm_1);
                     int rpktpos_1 = unpackPayload(rfrm_buffer_1, nfrm_1, rpkt_buffer_1);
@@ -248,13 +282,13 @@ namespace meteor
                 }
                 // #pragma omp section
                 {
-                    for (int i = 0; i < BUFFER_SIZE / 2; i++)
+                    for (int i = 0; i < bit_count / 2; i++)
                     {
                         diff_buffer_2[i * 2 + 1] = !bit_buffer_2[i * 2 + 0];
                         diff_buffer_2[i * 2 + 0] = bit_buffer_2[i * 2 + 1];
                     }
 
-                    int nbytes_2 = repack_2.work(diff_buffer_2, BUFFER_SIZE, diff_buffer_2);
+                    int nbytes_2 = repack_2.work(diff_buffer_2, bit_count, diff_buffer_2);
                     int nfrm_2 = recorder_deframer_2.work(diff_buffer_2, nbytes_2, rfrm_buffer_2);
                     reorgFrames(rfrm_buffer_2, nfrm_2);
                     int rpktpos_2 = unpackPayload(rfrm_buffer_2, nfrm_2, rpkt_buffer_2);

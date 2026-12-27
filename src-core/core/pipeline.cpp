@@ -4,6 +4,7 @@
 #include <fstream>
 #include <filesystem>
 #include <thread>
+#include <exception>
 #include "core/config.h"
 #include "core/exception.h"
 #include "init.h"
@@ -52,7 +53,7 @@ namespace satdump
         user, proceed to run both in parallel saving up on processing
         time.
         */
-        if (input_level == "baseband" &&
+        if (input_level == "baseband" && steps.size() > 2 &&
             parameters.count("disable_multi_modules") == 0 &&
             steps[1].modules.size() == 1 &&
             steps[2].modules.size() == 1)
@@ -105,21 +106,59 @@ namespace satdump
                     uiCallListMutex->unlock();
                 }
 
-                std::thread module1_thread([&m1]()
-                                           { m1->process(); });
-                std::thread module2_thread([&m2]()
-                                           { m2->process(); });
-
-                if (module1_thread.joinable())
+                std::exception_ptr module1_error, module2_error;
+                auto fifo = m2->input_fifo;
+                std::thread module1_thread([&]()
+                                           {
+                                               try
+                                               {
+                                                   m1->process();
+                                               }
+                                               catch (...)
+                                               {
+                                                   module1_error = std::current_exception();
+                                                   fifo->stopReader();
+                                               }
+                                           });
+                std::thread module2_thread;
+                try
+                {
+                    module2_thread = std::thread([&]()
+                                                 {
+                                                     try
+                                                     {
+                                                         m2->process();
+                                                     }
+                                                     catch (...)
+                                                     {
+                                                         module2_error = std::current_exception();
+                                                     }
+                                                     fifo->stopWriter();
+                                                 });
+                }
+                catch (...)
+                {
+                    fifo->stopWriter();
                     module1_thread.join();
-                while (m2->input_fifo->getReadable() > 0)
-                    std::this_thread::sleep_for(std::chrono::seconds(1));
+                    throw;
+                }
+
+                module1_thread.join();
+                while (!module1_error && !fifo->getWriteStop() && fifo->getReadable() > 0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 m2->input_active = false;
-                m2->input_fifo->stopReader();
-                m2->input_fifo->stopWriter();
-                m2->stop();
-                if (module2_thread.joinable())
+                fifo->stopReader();
+                fifo->stopWriter();
+                try
+                {
+                    m2->stop();
+                }
+                catch (...)
+                {
                     module2_thread.join();
+                    throw;
+                }
+                module2_thread.join();
 
                 if (ui)
                 {
@@ -127,6 +166,11 @@ namespace satdump
                     uiCallList->clear();
                     uiCallListMutex->unlock();
                 }
+
+                if (module1_error)
+                    std::rethrow_exception(module1_error);
+                if (module2_error)
+                    std::rethrow_exception(module2_error);
 
                 lastFiles = m2->getOutputs();
                 currentStep += 2;
@@ -158,7 +202,14 @@ namespace satdump
 
                 nlohmann::json final_parameters = prepareParameters(modStep.parameters, parameters);
 
-                std::shared_ptr<ProcessingModule> module = modules_registry[modStep.module_name](modStep.input_override == "" ? (stepC == 0 ? input_file : lastFiles[0]) : output_directory + "/" + modStep.input_override,
+                if (modStep.input_override.empty() && stepC > 0 && lastFiles.empty())
+                    throw satdump_exception("Module " + modStep.module_name + " has no input from the previous step.");
+
+                std::string module_input = modStep.input_override == "" ? (stepC == 0 ? input_file : lastFiles.front()) : output_directory + "/" + modStep.input_override;
+                if (!std::filesystem::exists(module_input))
+                    throw satdump_exception("Input file " + module_input + " does not exist for module " + modStep.module_name + ".");
+
+                std::shared_ptr<ProcessingModule> module = modules_registry[modStep.module_name](module_input,
                                                                                                  output_directory + "/" + name,
                                                                                                  final_parameters);
 
@@ -205,7 +256,14 @@ namespace satdump
                 dataset_path = input_file;
 
             // It does, fire up the processing module.
-            std::shared_ptr<ProcessingModule> module = modules_registry["products_processor"](dataset_path,
+            auto products_processor = modules_registry.find("products_processor");
+            if (products_processor == modules_registry.end())
+            {
+                logger->warn("Products processor is not registered, skipping product processing.");
+                return;
+            }
+
+            std::shared_ptr<ProcessingModule> module = products_processor->second(dataset_path,
                                                                                               output_directory + "/" + name,
                                                                                               "");
 
@@ -265,46 +323,35 @@ namespace satdump
         // Replace "includes"
         {
             std::map<std::string, std::string> toReplace;
-            for (int i = 0; i < int(pipelineString.size() - sizeof(".json.inc")); i++)
+            const std::string include_suffix = ".json.inc\"";
+            for (size_t i = pipelineString.find(include_suffix); i != std::string::npos; i = pipelineString.find(include_suffix, i + include_suffix.size()))
             {
-                std::string currentPos = pipelineString.substr(i, 9);
+                const size_t bracketPos = pipelineString.rfind('"', i);
+                if (bracketPos == std::string::npos)
+                    continue;
 
-                if (currentPos == ".json.inc")
+                std::string finalStr = pipelineString.substr(bracketPos, i - bracketPos + include_suffix.size());
+                std::string filenameToLoad = finalStr.substr(1, finalStr.size() - 2);
+                std::string pathToLoad = std::filesystem::path(filepath).parent_path().string() + "/" + filenameToLoad;
+
+                if (std::filesystem::exists(pathToLoad))
                 {
-                    int bracketPos = i;
-                    for (int y = i; y >= 0; y--)
-                    {
-                        if (pipelineString[y] == '"')
-                        {
-                            bracketPos = y;
-                            break;
-                        }
-                    }
-
-                    std::string finalStr = pipelineString.substr(bracketPos, (i - bracketPos) + 10);
-                    std::string filenameToLoad = finalStr.substr(1, finalStr.size() - 2);
-                    std::string pathToLoad = std::filesystem::path(filepath).parent_path().string() + "/" + filenameToLoad;
-
-                    if (std::filesystem::exists(pathToLoad))
-                    {
-                        std::ifstream fileStream(pathToLoad);
-                        std::string includeString((std::istreambuf_iterator<char>(fileStream)),
-                                                  (std::istreambuf_iterator<char>()));
-                        fileStream.close();
-
-                        toReplace.emplace(finalStr, includeString);
-                    }
-                    else
-                    {
-                        logger->error("Could not include " + pathToLoad + "!");
-                    }
+                    std::ifstream fileStream(pathToLoad);
+                    std::string includeString((std::istreambuf_iterator<char>(fileStream)),
+                                              (std::istreambuf_iterator<char>()));
+                    toReplace.emplace(finalStr, includeString);
+                }
+                else
+                {
+                    logger->error("Could not include " + pathToLoad + "!");
                 }
             }
 
             for (std::pair<std::string, std::string> replace : toReplace)
             {
-                while (pipelineString.find(replace.first) != std::string::npos)
-                    pipelineString.replace(pipelineString.find(replace.first), replace.first.size(), replace.second);
+                for (size_t position = pipelineString.find(replace.first); position != std::string::npos;
+                     position = pipelineString.find(replace.first, position + replace.second.size()))
+                    pipelineString.replace(position, replace.first.size(), replace.second);
             }
 
             // logger->info(pipelineString);

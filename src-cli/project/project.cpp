@@ -14,7 +14,7 @@
 
 bool isFlag(std::string flag)
 {
-    if (flag[0] == '-' && flag[1] != '-')
+    if (flag.size() >= 2 && flag[0] == '-' && flag[1] != '-')
     {
         flag = flag.substr(1, flag.length());
         if (flag == "layer" || flag == "target")
@@ -51,19 +51,21 @@ int main_project(int argc, char *argv[])
 
                 //    logger->trace(flag);
 
-                int end = 0;
+                int end = argc;
                 for (int ii = i + 1; ii < argc; ii++)
                 {
-                    end = ii;
                     std::string flag2 = argv[ii];
                     if (isFlag(flag2)) // Detect a flag
+                    {
+                        end = ii;
                         break;
+                    }
                 }
 
                 //    for (int xi = 0; xi < end; xi++)
                 //        logger->trace((argv + i + 1)[xi]);
                 //  logger->error(end - i);
-                auto params = parse_common_flags(end - i, argv + i + 1);
+                auto params = parse_common_flags(end - i - 1, argv + i + 1);
                 //    logger->trace("\n" + params.dump(4));
 
                 if (flag == "layer")
@@ -74,7 +76,7 @@ int main_project(int argc, char *argv[])
                     if (params.contains("opacity"))
                         newlayer.opacity = params["opacity"];
                     if (params.contains("old_algo"))
-                        newlayer.opacity = params["old_algo"];
+                        newlayer.old_algo = params["old_algo"];
 
                     projection_layers.push_back(newlayer);
                 }
@@ -96,6 +98,12 @@ int main_project(int argc, char *argv[])
 
     ////////////////////////////////////////////////////////////////////
 
+    if (projection_layers.empty())
+    {
+        logger->error("No projection layers were specified.");
+        return 1;
+    }
+
     bool projection_auto_mode = target_cfg.contains("auto_mode") ? target_cfg["auto_mode"].get<bool>() : false;
     bool projection_auto_scale_mode = target_cfg.contains("auto_scale_mode") ? target_cfg["auto_scale_mode"].get<bool>() : false;
 
@@ -104,8 +112,15 @@ int main_project(int argc, char *argv[])
     ////////////////////////////////////////////////////////////////////
 
     // Generate all layers
+    std::vector<float> layer_opacities;
     std::vector<image::Image> layers_images =
-        satdump::generateAllProjectionLayers(projection_layers, projections_image_width, projections_image_height, target_cfg);
+        satdump::generateAllProjectionLayers(projection_layers, projections_image_width, projections_image_height, target_cfg, nullptr, &layer_opacities);
+
+    if (layers_images.empty())
+    {
+        logger->error("No projection layers were generated.");
+        return 1;
+    }
 
     ////////////////////////////////////////////////////////////////////
 
@@ -125,7 +140,7 @@ int main_project(int argc, char *argv[])
         {
             projected_image_result = image::merge_images_opacity(projected_image_result,
                                                                   layers_images[i],
-                                                                  projection_layers[(projection_layers.size() - 1) - i].opacity / 100.0f);
+                                                                   layer_opacities[i] / 100.0f);
         }
     }
 
