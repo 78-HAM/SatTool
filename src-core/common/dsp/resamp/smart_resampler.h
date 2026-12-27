@@ -14,6 +14,8 @@ namespace dsp
         int d_interpolation;
         int d_decimation;
         int output_capacity;
+        int power_decimation = 1;
+        std::vector<T> decim_buffer;
 
         bool use_decim;
         bool use_resamp;
@@ -29,5 +31,6 @@ namespace dsp
 
         int process(T *input, int nsamples, T *output);
         int process(T *input, int nsamples, T *output, int output_size);
+        int get_max_output_size(int input_size);
     };
 }

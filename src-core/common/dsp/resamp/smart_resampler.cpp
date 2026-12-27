@@ -40,6 +40,8 @@ namespace dsp
                 int best_decim = std::min<int>(1 << best_power, PowerDecimatorBlock<T>::max_decim());
                 rsamp_in = (double)decimation / (double)best_decim;
                 pdecim = std::make_unique<PowerDecimatorBlock<T>>(nullptr, best_decim);
+                power_decimation = best_decim;
+                decim_buffer.resize(STREAM_BUFFER_SIZE);
                 use_decim = true;
                 // logger->info("Using Decim ratio %d", best_decim);
             }
@@ -88,6 +90,16 @@ namespace dsp
     }
 
     template <typename T>
+    int SmartResamplerBlock<T>::get_max_output_size(int input_size)
+    {
+        if (input_size < 0 || input_size > STREAM_BUFFER_SIZE)
+            return -1;
+        // Each stage can round up independently at a block boundary.
+        const int decimated_size = static_cast<int>((int64_t(input_size) + power_decimation - 1) / power_decimation);
+        return use_resamp ? rresamp->get_max_output_size(decimated_size) : decimated_size;
+    }
+
+    template <typename T>
     int SmartResamplerBlock<T>::process(T *input, int nsamples, T *output, int output_size)
     {
         if (nsamples < 0 || nsamples > STREAM_BUFFER_SIZE || output_size < 0 ||
@@ -96,16 +108,14 @@ namespace dsp
         if (nsamples == 0)
             return 0;
 
-        const uint64_t required_output =
-            (uint64_t(nsamples) * static_cast<unsigned>(d_interpolation) + static_cast<unsigned>(d_decimation) - 1) /
-            static_cast<unsigned>(d_decimation);
-        if (required_output > static_cast<uint64_t>(output_size))
+        const int required_output = get_max_output_size(nsamples);
+        if (required_output < 0 || required_output > output_size)
             return -1;
 
         if (use_decim && use_resamp)
         {
-            nsamples = pdecim->process(input, nsamples, output);
-            nsamples = rresamp->process(output, nsamples, output, output_size);
+            nsamples = pdecim->process(input, nsamples, decim_buffer.data());
+            nsamples = rresamp->process(decim_buffer.data(), nsamples, output, output_size);
         }
         else if (use_resamp)
         {
@@ -113,7 +123,8 @@ namespace dsp
         }
         else if (use_decim)
         {
-            nsamples = pdecim->process(input, nsamples, output);
+            nsamples = pdecim->process(input, nsamples, decim_buffer.data());
+            memcpy(output, decim_buffer.data(), nsamples * sizeof(T));
         }
         else
         {

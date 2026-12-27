@@ -101,10 +101,10 @@ namespace
         rejects([] { dsp::SmartResamplerBlock<float> r(nullptr, 1, 0); });
         rejects([] { dsp::SmartResamplerBlock<float> r(nullptr, std::numeric_limits<unsigned>::max(), 1); });
         std::vector<float> input(127, 0.5f);
-        for (auto ratio : std::array<std::array<unsigned, 2>, 5>{{{1, 1}, {2, 1}, {1, 2}, {2, 5}, {147, 160}}})
+        for (auto ratio : std::array<std::array<unsigned, 2>, 7>{{{1, 1}, {2, 1}, {1, 2}, {2, 5}, {147, 160}, {1, 16}, {2, 33}}})
         {
             dsp::SmartResamplerBlock<float> r(nullptr, ratio[0], ratio[1]);
-            const int capacity = int((input.size() * ratio[0] + ratio[1] - 1) / ratio[1]);
+            const int capacity = r.get_max_output_size(int(input.size()));
             std::vector<float> output(capacity + 2, -999.0f);
             require(r.process(input.data(), int(input.size()), output.data() + 1, capacity - 1) == -1,
                     "Smart resampler accepted undersized output");
@@ -114,6 +114,15 @@ namespace
             if (ratio[0] == ratio[1])
                 for (int i = 0; i < count; ++i)
                     require(output[i + 1] == input[i], "Passthrough changed samples");
+            // Tiny blocks exercise both decimator and rational phase carry.
+            for (int length = 1; length <= 23; ++length)
+            {
+                const int bound = r.get_max_output_size(length);
+                std::vector<float> chunk(bound + 2, -999.0f);
+                const int written = r.process(input.data(), length, chunk.data() + 1, bound);
+                require(written >= 0 && written <= bound, "Smart chunk exceeded its capacity");
+                require(chunk.front() == -999.0f && chunk.back() == -999.0f, "Smart chunk overwrote guards");
+            }
         }
     }
 
