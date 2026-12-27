@@ -116,8 +116,10 @@ namespace ccsds
         if (input_data_type == DATA_FILE)
             data_in = std::ifstream(d_input_file, std::ios::binary);
         if (output_data_type == DATA_FILE)
+        {
             data_out = std::ofstream(d_output_file_hint + extension, std::ios::binary);
-        d_output_files.push_back(d_output_file_hint + extension);
+            d_output_files.push_back(d_output_file_hint + extension);
+        }
 
         logger->info("Using input symbols " + d_input_file);
         logger->info("Decoding to " + d_output_file_hint + extension);

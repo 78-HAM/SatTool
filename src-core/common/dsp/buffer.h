@@ -31,7 +31,7 @@ namespace dsp
     class stream
     {
     public:
-        stream(int stream_size = STREAM_BUFFER_SIZE)
+        stream(int stream_size = STREAM_BUFFER_SIZE) : capacity(stream_size)
         {
             writeBuf = create_volk_buffer<T>(stream_size);
             readBuf = create_volk_buffer<T>(stream_size);
@@ -142,7 +142,10 @@ namespace dsp
         T *writeBuf;
         T *readBuf;
 
+        int getCapacity() const { return capacity; }
+
     private:
+        int capacity;
         std::mutex swapMtx;
         std::condition_variable swapCV;
         bool canSwap = true;

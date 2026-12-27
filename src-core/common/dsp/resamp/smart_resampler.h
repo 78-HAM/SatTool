@@ -13,6 +13,7 @@ namespace dsp
     private:
         int d_interpolation;
         int d_decimation;
+        int output_capacity;
 
         bool use_decim;
         bool use_resamp;
@@ -27,5 +28,6 @@ namespace dsp
         ~SmartResamplerBlock();
 
         int process(T *input, int nsamples, T *output);
+        int process(T *input, int nsamples, T *output, int output_size);
     };
 }

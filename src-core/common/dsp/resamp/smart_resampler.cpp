@@ -1,6 +1,7 @@
 #include "smart_resampler.h"
 #include "logger.h"
 #include <cmath>
+#include <limits>
 
 namespace dsp
 {
@@ -8,8 +9,23 @@ namespace dsp
     SmartResamplerBlock<T>::SmartResamplerBlock(std::shared_ptr<dsp::stream<T>> input, unsigned interpolation, unsigned decimation)
         : Block<T, T>(input),
           d_interpolation(interpolation),
-          d_decimation(decimation)
+          d_decimation(decimation),
+          output_capacity(STREAM_BUFFER_SIZE)
     {
+        if (interpolation == 0 || decimation == 0 ||
+            interpolation > static_cast<unsigned>(std::numeric_limits<int>::max()) ||
+            decimation > static_cast<unsigned>(std::numeric_limits<int>::max()))
+            throw satdump_exception("Smart resampler ratios must be non-zero and fit in an integer");
+
+        const uint64_t required_capacity =
+            (uint64_t(STREAM_BUFFER_SIZE) * interpolation + decimation - 1) / decimation;
+        if (required_capacity > static_cast<uint64_t>(std::numeric_limits<int>::max()))
+            throw satdump_exception("Smart resampler output buffer is too large");
+
+        output_capacity = std::max(STREAM_BUFFER_SIZE, static_cast<int>(required_capacity));
+        if (output_capacity > Block<T, T>::output_stream->getCapacity())
+            Block<T, T>::output_stream = std::make_shared<dsp::stream<T>>(output_capacity);
+
         if (d_decimation > d_interpolation)
         {
             use_decim = false;
@@ -68,14 +84,32 @@ namespace dsp
     template <typename T>
     int SmartResamplerBlock<T>::process(T *input, int nsamples, T *output)
     {
+        return process(input, nsamples, output, output_capacity);
+    }
+
+    template <typename T>
+    int SmartResamplerBlock<T>::process(T *input, int nsamples, T *output, int output_size)
+    {
+        if (nsamples < 0 || nsamples > STREAM_BUFFER_SIZE || output_size < 0 ||
+            (nsamples > 0 && (input == nullptr || output == nullptr)))
+            return -1;
+        if (nsamples == 0)
+            return 0;
+
+        const uint64_t required_output =
+            (uint64_t(nsamples) * static_cast<unsigned>(d_interpolation) + static_cast<unsigned>(d_decimation) - 1) /
+            static_cast<unsigned>(d_decimation);
+        if (required_output > static_cast<uint64_t>(output_size))
+            return -1;
+
         if (use_decim && use_resamp)
         {
             nsamples = pdecim->process(input, nsamples, output);
-            nsamples = rresamp->process(output, nsamples, output);
+            nsamples = rresamp->process(output, nsamples, output, output_size);
         }
         else if (use_resamp)
         {
-            nsamples = rresamp->process(input, nsamples, output);
+            nsamples = rresamp->process(input, nsamples, output, output_size);
         }
         else if (use_decim)
         {
@@ -99,7 +133,12 @@ namespace dsp
             return;
         }
 
-        int outn = process(Block<T, T>::input_stream->readBuf, nsamples, Block<T, T>::output_stream->writeBuf);
+        int outn = process(Block<T, T>::input_stream->readBuf, nsamples, Block<T, T>::output_stream->writeBuf, output_capacity);
+        if (outn < 0)
+        {
+            Block<T, T>::input_stream->flush();
+            return;
+        }
 
         Block<T, T>::input_stream->flush();
         Block<T, T>::output_stream->swap(outn);

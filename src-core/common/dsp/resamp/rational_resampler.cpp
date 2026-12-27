@@ -35,8 +35,13 @@ namespace dsp
             throw satdump_exception("Rational resampler ratio is too large");
 
         std::lock_guard<std::mutex> lock(ratio_mutex);
-        if (output_capacity != 0 && this->input_stream && required_capacity > static_cast<uint64_t>(output_capacity))
-            throw satdump_exception("Rational resampler ratio exceeds the connected output buffer");
+        const bool initial_ratio = output_capacity == 0;
+        if (this->input_stream && required_capacity > static_cast<uint64_t>(this->output_stream->getCapacity()))
+        {
+            if (!initial_ratio)
+                throw satdump_exception("Rational resampler ratio exceeds the connected output buffer");
+            this->output_stream = std::make_shared<dsp::stream<T>>(static_cast<int>(required_capacity));
+        }
 
         // Generate taps
         std::vector<float> rtaps = custom_taps.empty() ? firdes::design_resampler_filter_float(interpolation, decimation, 0.4) : custom_taps;
@@ -46,11 +51,7 @@ namespace dsp
         buffer = new_buffer;
 
         if (output_capacity == 0)
-        {
-            output_capacity = std::max(STREAM_BUFFER_SIZE, static_cast<int>(required_capacity));
-            if (output_capacity > STREAM_BUFFER_SIZE)
-                this->output_stream = std::make_shared<dsp::stream<T>>(output_capacity);
-        }
+            output_capacity = this->output_stream->getCapacity();
 
         d_interpolation = interpolation;
         d_decimation = decimation;
@@ -61,7 +62,45 @@ namespace dsp
     template <typename T>
     int RationalResamplerBlock<T>::process(T *input, int nsamples, T *output)
     {
+        int capacity;
+        {
+            std::lock_guard<std::mutex> lock(ratio_mutex);
+            capacity = output_capacity;
+        }
+        return process(input, nsamples, output, capacity);
+    }
+
+    template <typename T>
+    int RationalResamplerBlock<T>::get_max_output_size(int input_size)
+    {
         std::lock_guard<std::mutex> lock(ratio_mutex);
+        if (input_size < 0 || input_size > STREAM_BUFFER_SIZE)
+            return -1;
+
+        const uint64_t required_capacity =
+            (uint64_t(input_size) * static_cast<unsigned>(d_interpolation) + static_cast<unsigned>(d_decimation) - 1) /
+            static_cast<unsigned>(d_decimation);
+        if (required_capacity > static_cast<uint64_t>(std::numeric_limits<int>::max()))
+            return -1;
+        return static_cast<int>(required_capacity);
+    }
+
+    template <typename T>
+    int RationalResamplerBlock<T>::process(T *input, int nsamples, T *output, int output_size)
+    {
+        std::lock_guard<std::mutex> lock(ratio_mutex);
+        if (nsamples < 0 || nsamples > STREAM_BUFFER_SIZE || output_size < 0 ||
+            (nsamples > 0 && (input == nullptr || output == nullptr)))
+            return -1;
+        if (nsamples == 0)
+            return 0;
+
+        const uint64_t required_output =
+            (uint64_t(nsamples) * static_cast<unsigned>(d_interpolation) + static_cast<unsigned>(d_decimation) - 1) /
+            static_cast<unsigned>(d_decimation);
+        if (required_output > static_cast<uint64_t>(output_size))
+            return -1;
+
         memcpy(&buffer[pfb.ntaps - 1], input, nsamples * sizeof(T));
 
         outc = 0;
@@ -94,6 +133,11 @@ namespace dsp
         }
 
         int outn = process(Block<T, T>::input_stream->readBuf, nsamples, Block<T, T>::output_stream->writeBuf);
+        if (outn < 0)
+        {
+            Block<T, T>::input_stream->flush();
+            return;
+        }
 
         Block<T, T>::input_stream->flush();
         Block<T, T>::output_stream->swap(outn);

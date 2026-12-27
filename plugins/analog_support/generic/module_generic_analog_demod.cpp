@@ -5,6 +5,7 @@
 #include <volk/volk.h>
 #include "common/dsp/io/wav_writer.h"
 #include "common/audio/audio_sink.h"
+#include <vector>
 
 namespace generic_analog
 {
@@ -123,8 +124,8 @@ namespace generic_analog
         //    qua->start();
 
         // Buffers to wav
-        int16_t *output_wav_buffer = new int16_t[d_buffer_size * 100];
-        int16_t *output_wav_buffer_resamp = new int16_t[d_buffer_size * 200];
+        std::vector<int16_t> output_wav_buffer(static_cast<size_t>(d_buffer_size));
+        std::vector<int16_t> output_wav_buffer_resamp(static_cast<size_t>(d_buffer_size));
         uint64_t final_data_size = 0;
         dsp::WavWriter wave_writer(data_out);
         if (output_to_file)
@@ -142,8 +143,11 @@ namespace generic_analog
         /////////////
         dsp::RationalResamplerBlock<complex_t> input_resamp(nullptr, d_symbolrate, final_samplerate);
         dsp::QuadratureDemodBlock quad_demod(nullptr, dsp::hz_to_rad(d_symbolrate / 2, d_symbolrate));
-        complex_t *work_buffer_complex = dsp::create_volk_buffer<complex_t>(d_buffer_size);
-        float *work_buffer_float = dsp::create_volk_buffer<float>(d_buffer_size);
+        int work_buffer_capacity = input_resamp.get_max_output_size(d_buffer_size);
+        if (work_buffer_capacity < 0)
+            throw satdump_exception("Generic analog resampler output is too large");
+        complex_t *work_buffer_complex = dsp::create_volk_buffer<complex_t>(work_buffer_capacity);
+        float *work_buffer_float = dsp::create_volk_buffer<float>(work_buffer_capacity);
 
         int dat_size = 0;
         while (demod_should_run())
@@ -171,7 +175,29 @@ namespace generic_analog
                 settings_changed = false;
             }
 
-            int nout = input_resamp.process(agc->output_stream->readBuf, dat_size, work_buffer_complex);
+            int required_output_size = input_resamp.get_max_output_size(dat_size);
+            if (required_output_size < 0)
+            {
+                proc_mtx.unlock();
+                agc->output_stream->flush();
+                continue;
+            }
+            if (required_output_size > work_buffer_capacity)
+            {
+                volk_free(work_buffer_complex);
+                volk_free(work_buffer_float);
+                work_buffer_capacity = required_output_size;
+                work_buffer_complex = dsp::create_volk_buffer<complex_t>(work_buffer_capacity);
+                work_buffer_float = dsp::create_volk_buffer<float>(work_buffer_capacity);
+            }
+
+            int nout = input_resamp.process(agc->output_stream->readBuf, dat_size, work_buffer_complex, work_buffer_capacity);
+            if (nout < 0)
+            {
+                proc_mtx.unlock();
+                agc->output_stream->flush();
+                continue;
+            }
 
             if (modulation_type == ModulationType::NFM)
                 nout = quad_demod.process(work_buffer_complex, nout, work_buffer_float);
@@ -189,19 +215,24 @@ namespace generic_analog
                     work_buffer_float[i] = -1.0f;
             }
 
-            volk_32f_s32f_convert_16i(output_wav_buffer, (float *)work_buffer_float, 32767, nout);
+            if (output_wav_buffer.size() < static_cast<size_t>(nout))
+                output_wav_buffer.resize(nout);
+            volk_32f_s32f_convert_16i(output_wav_buffer.data(), (float *)work_buffer_float, 32767, nout);
 
-            int final_out = audio::AudioSink::resample_s16(output_wav_buffer, output_wav_buffer_resamp, d_symbolrate, audio_samplerate, nout, 1);
+            int final_capacity = audio::AudioSink::resample_s16(output_wav_buffer.data(), nullptr, d_symbolrate, audio_samplerate, nout, 1);
+            if (output_wav_buffer_resamp.size() < static_cast<size_t>(final_capacity))
+                output_wav_buffer_resamp.resize(final_capacity);
+            int final_out = audio::AudioSink::resample_s16(output_wav_buffer.data(), output_wav_buffer_resamp.data(), d_symbolrate, audio_samplerate, nout, 1);
             if (enable_audio && play_audio)
-                audio_sink->push_samples(output_wav_buffer_resamp, final_out);
+                audio_sink->push_samples(output_wav_buffer_resamp.data(), final_out);
             if (output_to_file)
             {
-                data_out.write((char *)output_wav_buffer_resamp, final_out * sizeof(int16_t));
+                data_out.write((char *)output_wav_buffer_resamp.data(), final_out * sizeof(int16_t));
                 final_data_size += final_out * sizeof(int16_t);
             }
             else
             {
-                output_fifo->write((uint8_t *)output_wav_buffer_resamp, final_out * sizeof(int16_t));
+                output_fifo->write((uint8_t *)output_wav_buffer_resamp.data(), final_out * sizeof(int16_t));
             }
 
             proc_mtx.unlock();
@@ -255,8 +286,8 @@ namespace generic_analog
             data_out.close();
         }
 
-        delete[] output_wav_buffer;
-        delete[] output_wav_buffer_resamp;
+        volk_free(work_buffer_complex);
+        volk_free(work_buffer_float);
 
         logger->info("Demodulation finished");
 

@@ -390,15 +390,13 @@ namespace image
     {
         if (width <= 0 || height <= 0 || d_width == 0 || d_height == 0)
             throw satdump_exception("Image dimensions must be positive for resize");
-        int a = 0, b = 0, c = 0, d = 0, x = 0, y = 0;
-        size_t index;
+        int a = 0, b = 0, c = 0, d = 0;
         double x_scale = width > 1 ? double(d_width - 1) / double(width - 1) : 0.0;
         double y_scale = height > 1 ? double(d_height - 1) / double(height - 1) : 0.0;
         float x_diff, y_diff, val;
 
         Image tmp = *this;
         init(d_depth, width, height, d_channels);
-        size_t max_index = tmp.width() * tmp.height();
 
         for (int cc = 0; cc < d_channels; cc++)
         {
@@ -407,21 +405,25 @@ namespace image
                 for (int j = 0; j < width; j++)
                 {
                     a = b = c = d = 0;
-                    x = (int)(x_scale * j);
-                    y = (int)(y_scale * i);
+                    double source_x = x_scale * j;
+                    double source_y = y_scale * i;
+                    size_t x = static_cast<size_t>(source_x);
+                    size_t y = static_cast<size_t>(source_y);
+                    size_t right_x = std::min(x + 1, tmp.width() - 1);
+                    size_t bottom_y = std::min(y + 1, tmp.height() - 1);
 
-                    x_diff = (x_scale * j) - x;
-                    y_diff = (y_scale * i) - y;
+                    x_diff = source_x - x;
+                    y_diff = source_y - y;
 
-                    index = (y * tmp.width() + x);
+                    size_t top_left = y * tmp.width() + x;
+                    size_t top_right = y * tmp.width() + right_x;
+                    size_t bottom_left = bottom_y * tmp.width() + x;
+                    size_t bottom_right = bottom_y * tmp.width() + right_x;
 
-                    a = tmp.get(cc, index);
-                    if (index + 1 < max_index)
-                        b = tmp.get(cc, index + 1);
-                    if (index + tmp.width() < max_index)
-                        c = tmp.get(cc, index + tmp.width());
-                    if (index + tmp.width() + 1 < max_index)
-                        d = tmp.get(cc, index + tmp.width() + 1);
+                    a = tmp.get(cc, top_left);
+                    b = tmp.get(cc, top_right);
+                    c = tmp.get(cc, bottom_left);
+                    d = tmp.get(cc, bottom_right);
 
                     val = a * (1 - x_diff) * (1 - y_diff) +
                           b * (x_diff) * (1 - y_diff) +

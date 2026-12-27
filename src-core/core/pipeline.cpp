@@ -257,7 +257,7 @@ namespace satdump
 
             // It does, fire up the processing module.
             auto products_processor = modules_registry.find("products_processor");
-            if (products_processor == modules_registry.end())
+            if (products_processor == modules_registry.end() || !products_processor->second)
             {
                 logger->warn("Products processor is not registered, skipping product processing.");
                 return;

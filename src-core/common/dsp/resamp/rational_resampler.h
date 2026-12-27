@@ -3,6 +3,7 @@
 #include "common/dsp/block.h"
 #include <vector>
 #include "polyphase_bank.h"
+#include <cstdint>
 
 namespace dsp
 {
@@ -17,7 +18,8 @@ namespace dsp
         int output_capacity = 0;
         std::mutex ratio_mutex;
 
-        int inc = 0, outc = 0;
+        int64_t inc = 0;
+        int outc = 0;
 
         // Buffer
         T *buffer = nullptr;
@@ -32,6 +34,9 @@ namespace dsp
         ~RationalResamplerBlock();
 
         int process(T *input, int nsamples, T *output);
+        int process(T *input, int nsamples, T *output, int output_size);
+
+        int get_max_output_size(int input_size);
 
         void set_ratio(unsigned interpolation, unsigned decimation, std::vector<float> custom_taps = std::vector<float>());
     };
